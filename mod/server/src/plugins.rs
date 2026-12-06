@@ -64,6 +64,15 @@ static API: HostApi = HostApi {
     give_items: crate::items::api_give_items,
     remove_items: crate::items::api_remove_items,
     world_chest_name: crate::world::api_chest_name,
+    attribute: crate::attributes::api_attribute,
+    set_attribute: crate::attributes::api_set_attribute,
+    player_account: crate::world::api_player_account,
+    set_loot_boost: crate::loot::api_set_loot_boost,
+    set_movement: crate::movement::api_set_movement,
+    read_field: crate::fields::api_read_field,
+    write_field: crate::fields::api_write_field,
+    field_offset: crate::fields::api_field_offset,
+    set_updraft_recharge: crate::movement::api_set_updraft_recharge,
 };
 
 /// Ticks handed to v5 mods, for the self-test.

@@ -1,6 +1,7 @@
 //! Shared plumbing for the chestsort client and server DLLs.
 
 pub mod log;
+pub mod movement;
 pub mod proxy;
 pub mod scan;
 

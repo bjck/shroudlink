@@ -15,15 +15,19 @@
 //! the hooks and mods work unchanged; the addon reaches this host through the game's
 //! own loopback.
 
+mod attributes;
 mod buffs;
 mod components;
 mod events;
+mod fields;
 mod game;
 mod game_events;
 mod game_api;
 mod hooks;
 mod items;
 mod link_host;
+mod loot;
+mod movement;
 mod mods;
 mod names;
 mod plugins;
@@ -52,6 +56,15 @@ pub unsafe extern "system" fn DirectInput8Create(
     outer: *mut c_void,
 ) -> i32 {
     proxy::direct_input8_create(hinst, version, riid, out, outer)
+}
+
+/// Set once the core has placed all its hooks: the addon hooks some of the same functions
+/// in singleplayer and must do it after the core has scanned them.
+static CORE_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[no_mangle]
+pub extern "C" fn shroudlink_core_ready() -> bool {
+    CORE_READY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // Steam crash handler interface: we provide none, crash reporting simply stays off
@@ -166,6 +179,21 @@ fn init() {
             hooks::disable(hooks::Feature::Buffs, e);
         }
     }
+    if hooks::available(hooks::Feature::Attributes) {
+        if let Err(e) = attributes::install(&module) {
+            hooks::disable(hooks::Feature::Attributes, e);
+        }
+    }
+    if hooks::available(hooks::Feature::Loot) {
+        if let Err(e) = loot::install() {
+            hooks::disable(hooks::Feature::Loot, e);
+        }
+    }
+    if hooks::available(hooks::Feature::Movement) {
+        if let Err(e) = movement::install() {
+            hooks::disable(hooks::Feature::Movement, e);
+        }
+    }
     selftest::install();
     if hooks::available(hooks::Feature::GameEvents) {
         if let Err(e) = game_events::install() {
@@ -181,6 +209,7 @@ fn init() {
         }
     }
     hooks::report(&module);
+    CORE_READY.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The dedicated server has no crash handler (and ours is a stub), so a crash ends the
