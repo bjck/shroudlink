@@ -1,0 +1,524 @@
+//! Ascension progress of one account and the settings that shape it: pure logic, no game.
+
+use serde_json::{json, Value};
+
+/// The six primary attributes points can go to, in the order of the game's character screen.
+pub const STATS: [(&str, &str); 6] = [
+    ("con", "Constitution"),
+    ("spi", "Spirit"),
+    ("end", "Endurance"),
+    ("str", "Strength"),
+    ("dex", "Dexterity"),
+    ("int", "Intelligence"),
+];
+
+/// The three branches of the Paragon tree, each a hub around the tree's centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Branch {
+    Explorer,
+    Survivor,
+    Fighter,
+}
+
+impl Branch {
+    pub const ALL: [Branch; 3] = [Branch::Explorer, Branch::Survivor, Branch::Fighter];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Branch::Explorer => "explorer",
+            Branch::Survivor => "survivor",
+            Branch::Fighter => "fighter",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Branch::Explorer => "Explorer",
+            Branch::Survivor => "Survivor",
+            Branch::Fighter => "Fighter",
+        }
+    }
+
+    /// what the branch is about, for its hub's tooltip
+    pub fn description(self) -> &'static str {
+        match self {
+            Branch::Explorer => "Gliding, climbing, swimming and longer trips into the Shroud.",
+            Branch::Survivor => "Stamina, rest, cold, reviving friends, mining and fishing.",
+            Branch::Fighter => "Weapon mastery, critical hits and the Shroud's creatures.",
+        }
+    }
+
+    /// direction of the branch from the tree's centre, in degrees (-90: up)
+    pub fn angle(self) -> f32 {
+        match self {
+            Branch::Explorer => -90.0,
+            Branch::Survivor => 30.0,
+            Branch::Fighter => 150.0,
+        }
+    }
+}
+
+/// A Paragon skill: ranks bought with Paragon points, each adding its amount to every
+/// slot in `slots` (attribute slot name, amount per rank; `shroudlink_sdk::attr`). Amounts
+/// are added on top of what the game, buffs and gear put there. Integer slots (u32, s32 in
+/// the game's attribute container) get whole amounts: the core rounds what it writes.
+pub struct Skill {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub slots: &'static [(&'static str, f64)],
+    pub max_rank: u32,
+    /// what one rank does, for the page
+    pub effect: &'static str,
+    /// tested in game: the player notices it
+    pub verified: bool,
+    /// the game skill whose icon the node in the Paragon tree borrows (0: a small node)
+    pub icon: u32,
+    /// Paragon points one rank costs
+    pub cost: u32,
+    /// the skill (key) that needs a rank first; the tree links this one behind it
+    pub requires: Option<&'static str>,
+    /// extra air jumps and updrafts per rank (`ToClient::Movement`, applied by the addon)
+    pub movement: [u32; 2],
+    /// used extra updrafts come back while gliding: seconds at rank 1, and how many fewer
+    /// each further rank (`World::set_updraft_recharge`)
+    pub recharge: (f32, f32),
+    /// the game skill the effect builds on, named in the tooltip
+    pub needs: Option<&'static str>,
+    pub branch: Branch,
+    /// where the node sits: degrees off its branch's direction, and its ring (1 nearest)
+    pub at: (f32, u8),
+}
+
+/// A skill with the common defaults: 1 point per rank, not verified, no requirement.
+#[allow(clippy::too_many_arguments)]
+const fn skill(branch: Branch, at: (f32, u8), key: &'static str, name: &'static str, slots: &'static [(&'static str, f64)], max_rank: u32, effect: &'static str, icon: u32) -> Skill {
+    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), needs: None, branch, at }
+}
+
+impl Skill {
+    const fn verified(self) -> Skill {
+        Skill { verified: true, ..self }
+    }
+    const fn cost(self, cost: u32) -> Skill {
+        Skill { cost, ..self }
+    }
+    const fn requires(self, key: &'static str) -> Skill {
+        Skill { requires: Some(key), ..self }
+    }
+    const fn needs(self, game_skill: &'static str) -> Skill {
+        Skill { needs: Some(game_skill), ..self }
+    }
+    const fn movement(self, jumps: u32, updrafts: u32) -> Skill {
+        Skill { movement: [jumps, updrafts], ..self }
+    }
+    const fn recharge(self, first: f32, step: f32) -> Skill {
+        Skill { recharge: (first, step), ..self }
+    }
+}
+
+use Branch::{Explorer, Fighter, Survivor};
+
+/// The Paragon skills: progression past the level cap that improves what a character
+/// already does (mod/docs/ascension.md has the reasons and the open questions). Movement
+/// speed (Movement_Run 5.0 m/s, Movement_Sprint 8.4 m/s for a player; Movement_Mod has no
+/// effect on players) and stamina are measured in game. The others write their slots on the
+/// server; whether the client uses the ones it computes itself (gliding, climbing,
+/// swimming, casting) is not tested yet, nor the scale of most slots: the mod logs each
+/// slot before and after its first write. The keys are saved: never rename one (the ranks
+/// of a removed key are dropped on load, which refunds their points).
+pub const SKILLS: [Skill; 25] = [
+    // Explorer: the glider first
+    skill(Explorer, (-13.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.03)], 15, "3 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
+    skill(Explorer, (-13.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
+    skill(Explorer, (-13.0, 3), "endless", "Endless updraft", &[], 3, "a used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(8).requires("updraft").recharge(20.0, 5.0), // Blink
+    skill(Explorer, (13.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 15.0)], 20, "+15 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
+    skill(Explorer, (-40.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 10.0)], 30, "+10 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
+    skill(Explorer, (-40.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.03)], 15, "3 % less stamina used while climbing", 0).requires("stamina"),
+    skill(Explorer, (40.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.1), ("Movement_Sprint", 0.17)], 15, "+2 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
+    skill(Explorer, (40.0, 2), "swim", "Swimmer", &[("Movement_SwimRun", 0.05), ("Movement_SwimSprint", 0.08), ("Oxygen_MaxAdder", 3.0)], 10, "faster swimming and diving, +3 breath", 0x5482_295c).requires("speed"), // Water Aura; oxygen s32
+    // Survivor
+    skill(Survivor, (-40.0, 1), "mining", "Mining", &[("ToolDamageMod_Wood", 0.05), ("ToolDamageMod_Stone", 0.05), ("ToolDamageMod_Metal", 0.05)], 20, "+5 % tool damage on wood, stone and metal", 0xfa13_85f4), // Pickaxe Specialization
+    skill(Survivor, (-40.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.05), ("FishingEndurance_Adder", 0.05)], 10, "+5 % fishing strength and endurance", 0).requires("mining"),
+    skill(Survivor, (-13.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.05)], 10, "Rested lasts 5 % longer", 0x0883_621b), // Dessert Stomach
+    skill(Survivor, (13.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.03)], 15, "3 % faster stamina regeneration", 0),
+    skill(Survivor, (13.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.05)], 10, "reviving takes 5 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
+    skill(Survivor, (40.0, 1), "cold", "Cold blood", &[("FreezingResistance_Base", 1.0)], 5, "+1 cold resistance", 0), // u32
+    // Fighter: one mastery per weapon kind
+    skill(Fighter, (-44.0, 1), "one_handed", "One-handed mastery", &[("WeaponCategoryDamageMod_Single", 0.02)], 25, "+2 % damage with one-handed weapons", 0xad15_8475), // One-Handed Specialization
+    skill(Fighter, (-44.0, 2), "hunter", "Shroud hunter", &[("DamageModAgainst_Faction_Fogger", 0.03)], 10, "+3 % damage against the Shroud's creatures", 0x8bd5_9975).requires("one_handed"), // Nemesis
+    skill(Fighter, (-22.0, 1), "two_handed", "Two-handed mastery", &[("WeaponCategoryDamageMod_TwoHand", 0.02), ("WeaponCategoryDamageMod_GreatSword", 0.02)], 25, "+2 % damage with two-handed weapons", 0xfe2b_40d4), // Two-Handed Specialization
+    skill(Fighter, (0.0, 1), "dagger", "Dagger mastery", &[("WeaponCategoryDamageMod_Dagger", 0.02)], 25, "+2 % damage with daggers", 0xb619_f987), // Dagger Specialization
+    skill(Fighter, (-11.0, 2), "precision", "Precision", &[("CritChance_Adder", 0.005), ("CritDamageMod_Adder", 0.02)], 20, "+0.5 % critical chance, +2 % critical damage", 0x40d0_ebc6).requires("dagger"), // Eagle Eye
+    skill(Fighter, (11.0, 2), "backstab", "Assassin", &[("DamageModBackstab_Adder", 0.03), ("DamageModSneak_Adder", 0.03)], 15, "+3 % backstab and sneak attack damage", 0x2426_1b53).requires("dagger"), // Sneak Attack
+    skill(Fighter, (22.0, 1), "bow", "Bow mastery", &[("WeaponCategoryDamageMod_Bow", 0.02)], 25, "+2 % damage with bows", 0x5dca_1d18), // Bow Specialization
+    skill(Fighter, (27.0, 2), "draw", "Steady draw", &[("RangedCombat_Arrow_ChargeDurationMod", -0.03)], 15, "3 % faster bow draw", 0xbd80_4792).requires("bow"), // Multi Shot
+    skill(Fighter, (44.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.02), ("WeaponCategoryDamageMod_Wand", 0.02)], 25, "+2 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
+    skill(Fighter, (44.0, 2), "cast", "Cast speed", &[("RangedCombat_Spell_ChargeDurationMod", -0.03), ("RangedCombat_Spell_FireDurationMod", -0.03)], 15, "3 % faster spell charge and cast", 0x4826_aafc).requires("magic"), // Wand Specialization
+    skill(Fighter, (44.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 1, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(10).requires("cast"), // Unity; u32
+];
+
+/// The `X_Base` slot of each of [`STATS`]: what skill nodes raise.
+pub const BASE_SLOTS: [&str; 6] = ["Constitution_Base", "Spirit_Base", "Endurance_Base", "Strength_Base", "Dexterity_Base", "Intelligence_Base"];
+
+/// What the server owner can tune (`settings` in the file).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Ascension XP per game XP
+    pub xp_multiplier: f64,
+    /// attribute points per Ascension level
+    pub points_per_level: u32,
+    /// Paragon points per Ascension level
+    pub paragon_per_level: u32,
+    /// points one attribute can take (the client shows primary attributes as one byte)
+    pub max_points_per_attribute: u32,
+    /// highest Torment level; Ascension level N unlocks Torment N up to it
+    pub max_torment: u32,
+    /// enemy levels added per Torment level above 1
+    pub levels_per_torment: u32,
+    /// the level every hostile enemy has at least from Torment 1
+    pub torment_min_level: f64,
+    /// extra Ascension XP per Torment level (0.1: +10 %)
+    pub torment_xp_bonus: f64,
+    /// metres around a player in which enemies are raised
+    pub torment_radius: f64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { xp_multiplier: 1.0, points_per_level: 1, paragon_per_level: 1, max_points_per_attribute: 100, max_torment: 20, levels_per_torment: 3, torment_min_level: 50.0, torment_xp_bonus: 0.1, torment_radius: 80.0 }
+    }
+}
+
+impl Settings {
+    pub fn from_json(v: &Value) -> Settings {
+        let d = Settings::default();
+        // keys before Torment had its name ("depth"), still read
+        let key = |new: &str, old: &str| if v.get(new).is_some() { v[new].clone() } else { v[old].clone() };
+        Settings {
+            xp_multiplier: v["xp_multiplier"].as_f64().filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(d.xp_multiplier),
+            points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
+            paragon_per_level: v["paragon_per_level"].as_u64().map_or(d.paragon_per_level, |p| p.min(100) as u32),
+            max_points_per_attribute: v["max_points_per_attribute"].as_u64().map_or(d.max_points_per_attribute, |p| p.min(200) as u32),
+            max_torment: key("max_torment", "max_depth").as_u64().map_or(d.max_torment, |p| p.min(100) as u32),
+            levels_per_torment: key("levels_per_torment", "levels_per_depth").as_u64().map_or(d.levels_per_torment, |p| p.min(50) as u32),
+            torment_min_level: v["torment_min_level"].as_f64().filter(|l| l.is_finite() && *l >= 0.0).map_or(d.torment_min_level, |l| l.min(255.0)),
+            torment_xp_bonus: key("torment_xp_bonus", "depth_xp_bonus").as_f64().filter(|b| b.is_finite() && *b >= 0.0).unwrap_or(d.torment_xp_bonus),
+            torment_radius: key("torment_radius", "depth_radius").as_f64().filter(|r| r.is_finite() && *r > 0.0).map_or(d.torment_radius, |r| r.min(300.0)),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "xp_multiplier": self.xp_multiplier,
+            "points_per_level": self.points_per_level,
+            "paragon_per_level": self.paragon_per_level,
+            "max_points_per_attribute": self.max_points_per_attribute,
+            "max_torment": self.max_torment,
+            "levels_per_torment": self.levels_per_torment,
+            "torment_min_level": self.torment_min_level,
+            "torment_xp_bonus": self.torment_xp_bonus,
+            "torment_radius": self.torment_radius,
+        })
+    }
+}
+
+/// XP to leave game level `level` (`FUN_140934910`): a table up to level 5, then
+/// `round((50 + 150 L / 100) * 50 * 1.5 + 2562)` (level 50: 11937, as the game shows).
+pub fn xp_required(level: u32) -> u64 {
+    match level {
+        0 | 1 => 1000,
+        2 => 2023,
+        3 => 3046,
+        4 => 4069,
+        5 => 5092,
+        l => ((50.0 + 150.0 * l as f64 / 100.0) * 50.0 * 1.5 + 2562.0).round() as u64,
+    }
+}
+
+/// XP to reach Ascension `n + 1` from `n`: the game's curve continued past the cap.
+pub fn ascension_required(n: u32) -> u64 {
+    xp_required(50 + n + 1)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Account {
+    pub level: u32,
+    /// XP into the current Ascension level
+    pub xp: u64,
+    /// points on each of [`STATS`]
+    pub points: [u32; 6],
+    /// the Torment level the player chose (0: vanilla)
+    pub torment: u32,
+    /// ranks of each of [`SKILLS`]
+    pub paragon: [u32; SKILLS.len()],
+}
+
+impl Account {
+    pub fn from_json(v: &Value) -> Account {
+        let mut points = [0u32; 6];
+        for (i, (key, _)) in STATS.iter().enumerate() {
+            points[i] = v["points"][key].as_u64().unwrap_or(0) as u32;
+        }
+        let mut paragon = [0u32; SKILLS.len()];
+        for (i, skill) in SKILLS.iter().enumerate() {
+            paragon[i] = v["paragon"][skill.key].as_u64().unwrap_or(0) as u32;
+        }
+        Account { level: v["level"].as_u64().unwrap_or(0) as u32, xp: v["xp"].as_u64().unwrap_or(0), points, torment: v.get("torment").or_else(|| v.get("depth")).and_then(Value::as_u64).unwrap_or(0) as u32, paragon }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let points: serde_json::Map<String, Value> = STATS.iter().zip(self.points).map(|((k, _), p)| (k.to_string(), json!(p))).collect();
+        let paragon: serde_json::Map<String, Value> = SKILLS.iter().zip(self.paragon).map(|(s, r)| (s.key.to_string(), json!(r))).collect();
+        json!({ "level": self.level, "xp": self.xp, "points": points, "torment": self.torment, "paragon": paragon })
+    }
+
+    /// Adds Ascension XP; returns how many levels were gained.
+    pub fn add_xp(&mut self, xp: u64) -> u32 {
+        self.xp = self.xp.saturating_add(xp);
+        let mut gained = 0;
+        while self.xp >= ascension_required(self.level) {
+            self.xp -= ascension_required(self.level);
+            self.level += 1;
+            gained += 1;
+        }
+        gained
+    }
+
+    pub fn spent(&self) -> u32 {
+        self.points.iter().sum()
+    }
+
+    pub fn unspent(&self, settings: &Settings) -> u32 {
+        (self.level * settings.points_per_level).saturating_sub(self.spent())
+    }
+
+    /// Puts one point on stat `i`; false if none is left or the stat is full.
+    pub fn spend(&mut self, i: usize, settings: &Settings) -> bool {
+        if i >= 6 || self.unspent(settings) == 0 || self.points[i] >= settings.max_points_per_attribute {
+            return false;
+        }
+        self.points[i] += 1;
+        true
+    }
+
+    /// Extra air jumps and updrafts from the Paragon ranks.
+    pub fn movement(&self) -> [u32; 2] {
+        SKILLS.iter().zip(self.paragon).fold([0, 0], |[j, u], (s, r)| [j + s.movement[0] * r, u + s.movement[1] * r])
+    }
+
+    /// Seconds after which a used extra updraft comes back while gliding (0: never).
+    pub fn updraft_recharge(&self) -> f32 {
+        SKILLS
+            .iter()
+            .zip(self.paragon)
+            .filter(|(s, r)| *r > 0 && s.recharge.0 > 0.0)
+            .map(|(s, r)| (s.recharge.0 - s.recharge.1 * (r - 1) as f32).max(1.0))
+            .fold(0.0, |best: f32, x| if best == 0.0 { x } else { best.min(x) })
+    }
+
+    /// Paragon points in ranks (each rank costs its skill's `cost`).
+    pub fn paragon_spent(&self) -> u32 {
+        SKILLS.iter().zip(self.paragon).map(|(s, r)| s.cost * r).sum()
+    }
+
+    pub fn paragon_unspent(&self, settings: &Settings) -> u32 {
+        (self.level * settings.paragon_per_level).saturating_sub(self.paragon_spent())
+    }
+
+    /// Buys one rank of skill `i`; false if its cost is not left, the skill is at its
+    /// maximum or the skill it requires has no rank.
+    pub fn learn(&mut self, i: usize, settings: &Settings) -> bool {
+        let Some(skill) = SKILLS.get(i) else { return false };
+        let required = skill.requires.is_none_or(|k| SKILLS.iter().position(|s| s.key == k).is_some_and(|r| self.paragon[r] > 0));
+        if self.paragon_unspent(settings) < skill.cost || self.paragon[i] >= skill.max_rank || !required {
+            return false;
+        }
+        self.paragon[i] += 1;
+        true
+    }
+
+    /// Takes every Paragon rank back (free).
+    pub fn reset_paragon(&mut self) {
+        self.paragon = [0; SKILLS.len()];
+    }
+
+    /// What this account adds to each slot (by name): attribute points and Paragon ranks.
+    pub fn bonuses(&self) -> Vec<(&'static str, f64)> {
+        let mut out: Vec<(&'static str, f64)> = Vec::new();
+        for (slot, &points) in BASE_SLOTS.iter().zip(&self.points) {
+            out.push((slot, points as f64));
+        }
+        for (skill, &rank) in SKILLS.iter().zip(&self.paragon) {
+            for &(slot, per_rank) in skill.slots {
+                out.push((slot, per_rank * rank as f64));
+            }
+        }
+        out
+    }
+
+    /// The highest Torment level this account may choose.
+    pub fn unlocked_torment(&self, settings: &Settings) -> u32 {
+        self.level.min(settings.max_torment)
+    }
+
+    /// The chosen Torment level, never above what is unlocked (settings may have changed).
+    pub fn torment(&self, settings: &Settings) -> u32 {
+        self.torment.min(self.unlocked_torment(settings))
+    }
+
+    /// Chooses a Torment level (clamped to the unlocked ones); returns the one now chosen.
+    pub fn choose_torment(&mut self, torment: u32, settings: &Settings) -> u32 {
+        self.torment = torment.min(self.unlocked_torment(settings));
+        self.torment
+    }
+
+    /// Ascension XP for `xp` game XP at the chosen Torment level.
+    pub fn ascension_xp(&self, xp: u32, settings: &Settings) -> u64 {
+        (xp as f64 * settings.xp_multiplier * (1.0 + settings.torment_xp_bonus * self.torment(settings) as f64)).round() as u64
+    }
+
+    /// Takes every point back (free).
+    pub fn reset(&mut self) {
+        self.points = [0; 6];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curve_matches_the_game() {
+        assert_eq!(xp_required(49), 11825);
+        assert_eq!(xp_required(50), 11937);
+        assert_eq!(ascension_required(0), 12050);
+    }
+
+    #[test]
+    fn xp_levels_up_and_carries_over() {
+        let mut a = Account::default();
+        assert_eq!(a.add_xp(12_000), 0);
+        assert_eq!(a.add_xp(100), 1);
+        assert_eq!((a.level, a.xp), (1, 50));
+        assert_eq!(a.add_xp(ascension_required(1) + ascension_required(2)), 2);
+        assert_eq!((a.level, a.xp), (3, 50));
+    }
+
+    #[test]
+    fn points_are_limited() {
+        let s = Settings { max_points_per_attribute: 2, ..Settings::default() };
+        let mut a = Account { level: 3, ..Account::default() };
+        assert!(a.spend(0, &s) && a.spend(0, &s));
+        assert!(!a.spend(0, &s), "full");
+        assert!(a.spend(3, &s));
+        assert!(!a.spend(4, &s), "none left");
+        assert_eq!(a.unspent(&s), 0);
+        a.reset();
+        assert_eq!(a.unspent(&s), 3);
+    }
+
+    #[test]
+    fn torment_follows_ascension() {
+        let s = Settings::default();
+        let mut a = Account { level: 3, ..Account::default() };
+        assert_eq!(a.choose_torment(10, &s), 3);
+        assert_eq!(a.ascension_xp(100, &s), 130);
+        a.level = 1;
+        assert_eq!(a.torment(&s), 1, "a lower unlock caps the chosen torment");
+        assert_eq!(a.choose_torment(0, &s), 0);
+        assert_eq!(a.ascension_xp(100, &s), 100);
+    }
+
+    #[test]
+    fn ranks_cost_and_require() {
+        let s = Settings::default();
+        let updraft = SKILLS.iter().position(|k| k.key == "updraft").unwrap();
+        let glide = SKILLS.iter().position(|k| k.key == "glide").unwrap();
+        let mut a = Account { level: 4, ..Account::default() };
+        assert!(!a.learn(updraft, &s), "needs a rank of glider endurance first");
+        assert!(a.learn(glide, &s));
+        assert!(a.learn(updraft, &s), "3 of the 3 points left");
+        assert_eq!(a.paragon_unspent(&s), 0);
+        assert!(!a.learn(updraft, &s), "the second rank costs 3 again");
+    }
+
+    #[test]
+    fn paragon_ranks() {
+        let s = Settings::default();
+        let mining = SKILLS.iter().position(|k| k.key == "mining").unwrap();
+        let mut a = Account { level: 2, ..Account::default() };
+        assert!(a.learn(mining, &s) && a.learn(mining, &s));
+        assert!(!a.learn(0, &s), "no point left");
+        let mining: f64 = a.bonuses().iter().filter(|b| b.0 == "ToolDamageMod_Stone").map(|b| b.1).sum();
+        assert!((mining - 0.1).abs() < 1e-9);
+        a.reset_paragon();
+        assert_eq!(a.paragon_unspent(&s), 2);
+        for skill in &SKILLS {
+            for (slot, _) in skill.slots {
+                assert!(shroudlink_sdk::attr::id_of(slot).is_some(), "{slot} is an attribute");
+            }
+        }
+        for slot in BASE_SLOTS {
+            assert!(shroudlink_sdk::attr::id_of(slot).is_some(), "{slot} is an attribute");
+        }
+    }
+
+    #[test]
+    fn the_tree_holds_together() {
+        for (i, skill) in SKILLS.iter().enumerate() {
+            assert!(SKILLS[..i].iter().all(|o| o.key != skill.key), "{} twice", skill.key);
+            assert!(SKILLS.iter().all(|o| o.key == skill.key || o.branch != skill.branch || o.at != skill.at), "{} shares its place", skill.key);
+            assert!(skill.max_rank > 0 && skill.cost > 0, "{}", skill.key);
+            match skill.requires.map(|k| SKILLS.iter().find(|o| o.key == k)) {
+                None => assert_eq!(skill.at.1, 1, "{} without a requirement belongs on ring 1", skill.key),
+                Some(None) => panic!("{} requires an unknown skill", skill.key),
+                Some(Some(parent)) => {
+                    assert_eq!(parent.branch, skill.branch, "{} and what it requires share a branch", skill.key);
+                    assert_eq!(parent.at.1 + 1, skill.at.1, "{} sits one ring past what it requires", skill.key);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_removed_skill_refunds_its_points() {
+        let s = Settings::default();
+        let a = Account::from_json(&json!({ "level": 5, "paragon": { "jump": 5, "glide": 2 } }));
+        assert_eq!(a.paragon_spent(), 2);
+        assert_eq!(a.paragon_unspent(&s), 3);
+    }
+
+    #[test]
+    fn endless_updraft_recharges_faster_per_rank() {
+        let s = Settings::default();
+        let key = |k: &str| SKILLS.iter().position(|x| x.key == k).unwrap();
+        let mut a = Account { level: 60, ..Account::default() };
+        assert_eq!(a.updraft_recharge(), 0.0);
+        assert!(!a.learn(key("endless"), &s), "needs Updraft boost");
+        assert!(a.learn(key("glide"), &s) && a.learn(key("updraft"), &s) && a.learn(key("endless"), &s));
+        assert_eq!(a.updraft_recharge(), 20.0);
+        assert!(a.learn(key("endless"), &s) && a.learn(key("endless"), &s));
+        assert_eq!(a.updraft_recharge(), 10.0);
+    }
+
+    #[test]
+    fn json_round_trip() {
+        let mut paragon = [0; SKILLS.len()];
+        paragon[0] = 1;
+        paragon[2] = 2;
+        paragon[SKILLS.len() - 1] = 1;
+        let a = Account { level: 4, xp: 77, points: [1, 0, 0, 2, 0, 1], torment: 2, paragon };
+        assert_eq!(Account::from_json(&a.to_json()), a);
+        let s = Settings { xp_multiplier: 2.0, points_per_level: 2, paragon_per_level: 3, max_points_per_attribute: 50, max_torment: 5, levels_per_torment: 4, torment_min_level: 40.0, torment_xp_bonus: 0.2, torment_radius: 60.0 };
+        assert_eq!(Settings::from_json(&s.to_json()), s);
+        assert_eq!(Settings::from_json(&json!({})), Settings::default());
+    }
+
+    #[test]
+    fn files_from_before_torment_had_its_name_still_load() {
+        let s = Settings::from_json(&json!({ "max_depth": 7, "levels_per_depth": 5, "depth_xp_bonus": 0.3, "depth_radius": 40.0 }));
+        assert_eq!((s.max_torment, s.levels_per_torment, s.torment_xp_bonus, s.torment_radius), (7, 5, 0.3, 40.0));
+        assert_eq!(Account::from_json(&json!({ "level": 3, "depth": 2 })).torment, 2);
+        assert_eq!(Account::from_json(&json!({ "level": 3, "depth": 2 })).to_json()["torment"], 2);
+    }
+}

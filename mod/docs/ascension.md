@@ -1,0 +1,262 @@
+# Ascension: the game past the level cap
+
+Status (2026-12-06, game build 27094742 / client 27093864): built as one mod,
+`mods/ascension` (`shroudlink_mods/ascension.dll`), with a core and addon on the same
+branch. Ascension levels, attribute points, the Paragon tree (stamina, movement speed and
+Updraft boost checked in game) and Torment's enemy levels work; the other Paragon skills and
+Torment's loot are not checked in game yet. Contracts and Breaches are plans (end of this
+file). The research behind it: `docs/research/endgame-stats.md`, `endgame-quests.md`,
+`endgame-items.md`, `locomotion.md`, `skilltree-ui.md`.
+
+## What a player gets
+
+The game ends at level 50. Ascension makes it endless, in three parts that feed each other:
+
+| Part | What it is | Where |
+|---|---|---|
+| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives attribute points, Paragon points and the next Torment level. | MODS > Ascension |
+| **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
+| **Paragon** | A skill tree past the game's own: 25 skills in three branches (Explorer, Survivor, Fighter) that improve what the character already does: longer glides, more updrafts, more time in the Shroud, weapon masteries. Free to take back. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
+| **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
+
+The loop: play at the cap → Ascension levels → points make the character stronger and the
+next Torment level opens → harder enemies give more XP and better loot.
+
+Progress belongs to the Steam account (the addon reports it), not to a character or a
+world: the save is `shroudlink_ascension.json` next to the server (in singleplayer next to
+the game). Without the addon, or with one older than this branch, nothing is counted.
+
+## Settings
+
+`settings` in `shroudlink_ascension.json`; the mod writes the defaults on its first save.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `xp_multiplier` | 1.0 | Ascension XP per game XP |
+| `points_per_level` | 1 | attribute points per Ascension level |
+| `paragon_per_level` | 1 | Paragon points per Ascension level |
+| `max_points_per_attribute` | 100 | attribute points one attribute can take |
+| `max_torment` | 20 | highest Torment level |
+| `levels_per_torment` | 3 | enemy levels added per Torment level above 1 |
+| `torment_min_level` | 50 | the level hostile enemies have at least from Torment 1 |
+| `torment_xp_bonus` | 0.1 | extra Ascension XP per Torment level (+10 %) |
+| `torment_radius` | 80 | metres around a player in which enemies are raised |
+
+Files written before Torment had its name (`max_depth`, `levels_per_depth`,
+`depth_xp_bonus`, `depth_radius`, an account's `depth`) still load.
+
+## How it works
+
+- **XP.** At the cap the game zeroes the XP gain but still sends `XPGainedEvent`; the mod
+  counts it for a player whose Level is at Level_Max. The real level cap is never raised.
+- **Attributes and Paragon** write attribute slots (`World::set_attribute`, core feature
+  `attributes`): points go onto `X_Base`, Paragon ranks onto their skill's slots, on top of
+  what the game, buffs and gear put there. A spawn rebuilds the slots; the mod notices the
+  drop and adds its amount again. Updraft boost and Endless updraft go through the
+  movement rule instead (`World::set_movement`, `ToClient::Movement`; the server's copy of
+  the rule decides, see `docs/research/locomotion.md`).
+- **The Paragon tree** is the generic `ToClient::SkillTree` + `ToClient::Tab`: the addon
+  shows any mod's tree on the game's SKILLS page under the mod's tab, and an invested node
+  comes back as a `ui_event` click (`client/src/skilltree.rs`). If its hooks are missing
+  after a game update, the list in the Ascension window still works.
+- **Torment** raises hostile enemies' Level (and Level_Max) once, one player's surroundings
+  per tick; `enemy_scaling` rescales their health, and damage and XP follow Level. With
+  nobody at a Torment level, raised enemies go back to their own level. Loot follows the
+  highest Torment level online through `World::set_loot_boost` (core feature `loot`).
+
+## Paragon skills
+
+### Why these skills
+
+Players ask for something to do with XP after level 50. Some ask for Paragon levels
+outright. Others warn against the power creep that comes with them. So most skills make a
+character more capable (longer glides, more time in the Shroud, faster swimming, longer
+rest) rather than only stronger. The combat branch grows in small steps over many ranks.
+
+What players and other mods ask for (November 2026):
+
+- The glider: a Nexus mod that only makes Airborne Architect free, and Shroudtopia's
+  glider flight.
+- Fall damage: its own Nexus mod (91) and a request on the official feedback board.
+- Endgame loops: Elixir Well Infestations (stat elixirs as late-game rewards), Blight and
+  Banner (classes, elites, difficulty scaling), Enemy Leveler and Loot Leveler.
+
+### The branches
+
+| Branch | Skills (key) |
+|---|---|
+| Explorer | glide, updraft, endless, shroud, stamina, climb, speed, swim |
+| Survivor | mining, fishing, rested, regen, medic, cold |
+| Fighter | one_handed, hunter, two_handed, dagger, precision, backstab, bow, draw, magic, cast, necromancer |
+
+The tree on the SKILLS page puts a hub per branch around the start node; a skill sits on
+ring `at.1` at `at.0` degrees off its branch's direction, and one ring past the skill it
+requires. Keys are saved in `shroudlink_ascension.json`: never rename one. A removed key
+(the triple jump, `jump`, was taken out until the jump itself works) is dropped on load,
+which refunds its points.
+
+### Slots and their types
+
+Every skill writes attribute slots through `World::set_attribute`. Types come from the
+game's `AttributeContainerResource` (build 26404334): most are f32. These are integers, so
+their amounts per rank are whole numbers (the core rounds):
+
+| Slot | Type |
+|---|---|
+| `FogResistance_MaxAdder`, `Oxygen_MaxAdder`, `Stamina_Max_Adder` | s32 |
+| `FreezingResistance_Base`, `MaxSkeletonSpellCount` | u32 |
+
+The skills' own amounts in the game (Airborne Architect and others) live in per-node
+config values of shared impact programs and were not decoded. The amounts here are first
+guesses: "-0.03" on a `StaminaDepletionMod_*` slot assumes a fraction (Airborne Architect
+is -30 % in game), "+15" on `FogResistance_MaxAdder` assumes seconds.
+
+### Measuring in game
+
+On the first write to a slot, the mod logs it in `shroudlink.log`:
+
+```
+ascension: player 1234: FogResistance_MaxAdder 0 -> 15 (adds 15)
+```
+
+That gives each slot's normal value and scale. Then check what a player notices, and set
+`verified` on the skill:
+
+| Skill | How to check |
+|---|---|
+| glide, climb | stamina bar while gliding or climbing, with and without ranks |
+| shroud | the Shroud timer when entering the Shroud |
+| swim | swim speed, breath bar under water |
+| rested | Rested duration after resting |
+| regen | time to refill the stamina bar |
+| medic | time to revive a downed friend |
+| cold | cold resistance on the character screen |
+| fishing | the fishing minigame |
+| masteries, hunter, backstab, precision | damage numbers / the meter mod |
+| draw, cast | draw and cast times |
+| necromancer | the number of skeletons a skeleton spell keeps alive |
+
+Open: whether the client uses the slots it computes itself (gliding, climbing, swimming,
+casting), and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
+
+### Not possible with slots
+
+Fall damage, glider flight and the triple jump need hooks, like the updraft
+(`docs/research/locomotion.md`).
+
+## Plans
+
+What is designed but not built. The research summary first, then the parts still to come.
+
+### What the game allows (research summary)
+
+| Fact | Consequence |
+|---|---|
+| The character (level, XP, skills) is saved **on the client** and sent on join; the server sets `Level_Max` to the cap (50) at spawn and **resets the whole tree for free** if more points are spent than available (`skills_validate`) | Everything the mod adds is kept in a **server-side mod store** and re-applied at every spawn. Never raise the real level cap. |
+| At the cap `player_level` zeroes the XP gain: overflow XP is lost | Ascension counts `XPGainedEvent` amounts itself. It needs no hook to do that. |
+| Skill points are derived (`knowledge + 2 × (level − 1)`), never stored; 212 at the cap, the full tree costs 675 | A post-hook on `skill_points` adds the Ascension bonus. The game's own unlocking and spawn check then accept it. |
+| Primary attributes have `X_Base` (skill nodes) and `X_Flame_Base` (rewritten every tick from the flame level); health/mana/stamina max follow Con/Int/End every tick | The mod adds to `X_Base` (and `*_Max_Adder`). It never writes the Flame or derived slots. |
+| Enemy health and damage are functions of the enemy's **Level** (`enemy_scaling` rescales health when Level changes; weapon base damage = 10 + 1.5 L) | Torment = writing enemy Level (and `Level_Max` above 105). The client shows the new level. |
+| Quests are fixed client data driven by knowledge flags; the server drops unknown ids | New journal quests are impossible. Contracts live in the addon's UI, and vanilla quest knowledge is never written. |
+| Quest XP is paid by `grant_quest_rewards` with XP value ids (5 … 3200 XP each), **at most 3 per call** (a 4th crashes the server) | Below the cap, contract XP goes through that function in batches of at most 3. At the cap it goes to the Ascension counter. |
+| Items carry no per-instance stat rolls: level, rarity (= perk slots, 0..4), one gem, durability. Item level is clamped to the item's `itemLevelRange` (loot weapons 1-55) at creation and again by the rebalancer every session; gems go up to 105 | Loot scales by rarity, quantity and gem level natively; item level above 55 needs an EML data patch (phase 3). There are no real affixes. |
+| The loot generator state (`loot_gen_init`) holds level, level offset and five rarity weights before every container or drop roll | A single post-hook gives Torment-based loot. |
+
+### Contracts
+
+- Three contracts per player per day, plus one group contract. They are drawn from
+  templates and scaled to the player's Torment level:
+
+  | Template | Progress from |
+  |---|---|
+  | Kill N enemies (of a faction) in region R | `EntityDiedEvent` + the dead entity's `ExperienceSource.lastHitPlayerId`, `Faction`, `CurrentTransform` |
+  | Kill boss B | dead entity has `Boss` (54 boss templates; their positions come from the knowledge template dump) |
+  | Clear area A (a POI, shroud root, dungeon) | kills within A's radius until no enemy is left near its centre |
+  | Loot K containers in R | `LootInteractionEvent` (guest, host) |
+  | Deal / heal X at Torment ≥ d | `HitEvent` (the meter's reader) |
+
+- Kills count for the killer's group within 50 m. Pets count for their owner.
+- **Rewards.** Ascension XP at the cap, or game XP below it (`grant_quest_rewards`, at most
+  3 XP entries per call, the rest on the next frames). Also a Torment cache, and **embers**:
+  a mod currency for a vendor page that rerolls a cache, buys a gem for the Torment level, or
+  rerolls a contract.
+- **UI.** The contract list is a section of the Ascension page. The active contract shows
+  as a HUD row with progress, and completion triggers a HUD notification. A waypoint to the
+  target is a nice-to-have: writing `PlayerWaypoint` from the server might show up on the
+  client (open test).
+
+### Breaches
+
+- The player starts a Breach at a chosen Torment level from the Ascension page. The mod then picks
+  a dungeon or shroud area with a boss near the player's region and sets a waypoint.
+- Entering the area's radius starts a 15-minute timer, shown on the HUD. Kills inside it
+  fill a progress bar: normal 1, elite 4, boss 25 points, against a target derived from the
+  area's enemy count. At 100 % the area's boss becomes the guardian; when it dies the Breach
+  is done.
+- In time: the next Torment level unlocks for every group member present, there is a Breach chest
+  (cache at Torment + 2, gems), and the time goes on a per-Torment leaderboard. Late: the chest
+  only. Leaving the radius for more than 60 s or wiping: failed, no unlock.
+- **Version 1 uses the area's existing enemies.** Spawning extra waves needs research on
+  the spawner (`EnemySpawnerClient`, `SceneEntitySpawnEntry`). Whether bosses and dungeon
+  enemies respawn, and how fast, is an open question; if they do not, Breaches rotate
+  through areas that do.
+
+### SDK and core changes
+
+New core features in `server/src/hooks.rs`, each switching off on its own when its hook
+points are missing. Appended to `HostApi` (v9) and `ModDecl`:
+
+| SDK | Core feature | Hook points (research names) | Use |
+|---|---|---|---|
+| `World::attribute(entity, id) / set_attribute / add_attribute`, `shroudlink_sdk::attr` (all 307 slot ids) | `attributes` (**done**) | `attr_lookup` (detoured: it remembers the registry the game passes, no context leads to it), `attr_set_u32`, `attr_set_f32`, the s32 recompute (the u32 recompute's twin, found by a template) | call |
+| `Mod::skill_points(&World, player) -> u32` (bonus) | `skills` | `skill_points` | post-hook |
+| `World::unlock_skill(player, node)` | `skills` | `skill_set_level`, `skills_ui_sync` (and `unlock_skill` for its link check) | call |
+| `World::grant_xp(player, amount)` (queued, paid at most 3 value ids per call) | `xp` | `trigger_quest_rewards` (host), `grant_quest_rewards`, `system_deps` / `system_next` / `system_entity` | detour + call |
+| `Mod::on_loot_roll(&World, &mut LootRoll { source, players, level, level_offset, rarity_weights: [f32; 5], extra_rolls })` | `loot` | `loot_gen_init` (post), `loot_fill` / `default_inv_entry` (extra rolls before the commit) | post-hook |
+| `World::give_gear(entity, item, count, level, rarity)` | `items` (existing) | `give_items` with `{level, 1}` / `{rarity, 1}`; allow `HasPIDE` gear into chests | call |
+| none (existing events) | `game_events` | `XPGainedEvent`, `LevelUpEvent`, `EntityDiedEvent`, `HitEvent`, `LootInteractionEvent`, `HandleEquipmentSlotChangedEvent` | read |
+
+Knowledge hooks (`knowledge_enqueue`, `knowledge_changed`) are not needed for this design.
+The research also found that the server accepts any `TriggerKnowledgeAction` from a client
+(`handle_knowledge_trigger_input`); hardening that is a separate core task.
+
+The game functions that must **not** be hooked or fought: `level_cap` (a tiny leaf, read by
+the client's own data too), `pide_rebalance`, `health_max_scaling` and
+`server_progress_scaling` (they rewrite their slots every tick), and `commit_inventory`
+(call it, never detour it).
+
+### Open tests (in game, before each phase)
+
+- Reading components inside the `EntityDiedEvent` callback (killer, faction, position).
+- Does the vanilla skill tree let a player spend bonus points from the `skill_points`
+  hook, or does the client block it?
+- ~~An enemy raised to level 150: does the client show the level, does it scale health and
+  damage?~~ Yes (2026-11-01, local server, `attributes`): a wolf written from Level 1 to
+  150 (Level_Max first) showed 150 above its head, `enemy_scaling` raised its health from
+  34 to 69 398 within a second and back on reset, and its hits nearly killed a level 50
+  player. Open: does its loot level follow? A player's Strength_Base / Constitution_Base
+  written on the server shows on the client's character screen, health follows
+  Constitution (50 per point).
+- Calling `grant_quest_rewards` from the `trigger_quest_rewards` detour, and its
+  `& 0x20` player gate.
+- Where `characterId` sits in `CharacterSaveGameMessage`. Leads (reflection): `keen::CharacterId`
+  is a Guid; the world save keeps `KnownUserData { knownCharacters[10] (KnownCharacter:
+  characterId Guid +0, baseId +0x10 …), accountIdHash +0x1e0 }`; `PlayerSpawnInfoChangeEvent`
+  carries `playerCharacterId` at +8 but fires on respawn, not reliably at join. Next: log
+  that event's Guid in a session and search the player's components for it.
+- ~~Does `XPGainedEvent` reach mods for a player at the cap?~~ Yes: the local server logged
+  about 30 during a level-50 player's fights (2026-11-01) while Experience stayed put.
+  Layout from reflection: playerEntityId +8, amount +0xc, source +0x10.
+- A server-written `PlayerWaypoint`.
+- Do bosses and dungeon enemies respawn, and how fast?
+- Damage and the client UI for items past level 55 (before phase 3).
+- `HandleEquipmentSlotChangedEvent` on equipment set swaps (phase 3).
+
+### Safety
+
+- Torment 0 must behave exactly like vanilla: no Level writes, no loot changes.
+- Never write vanilla quest knowledge, never raise the player level cap, never pass more
+  than 3 XP entries to `grant_quest_rewards`.
+- The phase 3 EML patch follows the production rules in `AGENTS.md`: built for one game
+  build, deployed through `UPDATE-SERVER.ps1`, savegame backed up first.
+- `ascension.json` is backed up together with `savegame/`.
