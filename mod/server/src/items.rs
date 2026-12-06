@@ -31,8 +31,8 @@ struct Functions {
 
 static FUNCTIONS: OnceLock<Option<Functions>> = OnceLock::new();
 
-/// `ItemInfo.flags` (+0x5d8) bit 1: `HasPIDE`.
-const ITEM_FLAGS: usize = 0x5d8;
+/// `ItemInfo.flags` (+0x5dc since build 27094742) bit 1: `HasPIDE`.
+const ITEM_FLAGS: usize = 0x5dc;
 const HAS_PIDE: u8 = 2;
 /// At most this many items per call.
 const MAX_COUNT: u32 = 10_000;

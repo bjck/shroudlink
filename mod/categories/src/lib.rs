@@ -292,7 +292,7 @@ mod tests {
     fn defaults_resolve() {
         let cats = build(DEFAULT_FILE).unwrap();
         assert_eq!(cats.items["Food"].len(), 208);
-        assert_eq!(cats.items["Decor"].len(), 1269);
+        assert_eq!(cats.items["Decor"].len(), 1348);
         assert_eq!(parse_with(&cats, "food, Wood"), ["Food", "Wood"]);
         assert_eq!(parse_with(&cats, "Ore"), ["Ores"]);
         let materials = parse_with(&cats, "Materials");
