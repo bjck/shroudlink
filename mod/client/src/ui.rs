@@ -516,6 +516,9 @@ pub fn draw(api: &Api) {
                 api.draw_item_tip();
             } else {
                 draw_huds(&mut d, &mut ui, screen != SCREEN_GAMEPLAY);
+                if screen == SCREEN_GAMEPLAY {
+                    draw_updraft_recharge(api, frame);
+                }
             }
             draw_notes(&mut d, &mut ui.notes, screen != SCREEN_GAMEPLAY);
         }
@@ -743,8 +746,8 @@ pub fn after_hint(api: &Api, action: u8) {
         log!("ui: the game drew the updraft hint (updrafts {status:?})");
     }
     let Some((left, progress)) = status else { return };
-    let seconds = crate::movement::recharge_seconds();
-    let text = if progress > 0.0 && seconds > 0.0 { format!("×{left} ({:.0} s)", (seconds * (1.0 - progress)).ceil()) } else { format!("×{left}") };
+    let text = updraft_text(left, progress);
+    log_updraft_text("hint", &text);
     // every element of the row is a sized frame; a bare text would get no width
     unsafe {
         let mut frame = Frame::new();
@@ -752,9 +755,80 @@ pub fn after_hint(api: &Api, action: u8) {
         api.set_size(&frame, HINT_CHAR_WIDTH * text.chars().count() as f32 + HINT_GAP, HINT_HEIGHT);
         api.set_alignment(&frame, 0x0202);
         api.text(&text, STYLE_TITLE);
+        let rect = api.rect(&frame);
         api.close_frame(&mut frame);
+        *UPDRAFT_HINT.lock().unwrap() = Some((FRAME.load(Ordering::Relaxed), rect));
     }
 }
+
+/// Where and in which UI frame our text last followed the game's Updraft hint.
+static UPDRAFT_HINT: Mutex<Option<(u64, [f32; 4])>> = Mutex::new(None);
+
+/// "×2", or "×1 (6 s)" while one recharges.
+fn updraft_text(left: u32, progress: f32) -> String {
+    let seconds = crate::movement::recharge_seconds();
+    if progress > 0.0 && seconds > 0.0 {
+        format!("×{left} ({:.0} s)", (seconds * (1.0 - progress)).ceil())
+    } else {
+        format!("×{left}")
+    }
+}
+
+/// Logs what the updraft text says when it changes (in game checks need it).
+fn log_updraft_text(place: &str, text: &str) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
+    let now = format!("{place} {text}");
+    if *last != now {
+        log!("ui: updraft {now}");
+        *last = now;
+    }
+}
+
+/// The game shows the Updraft hint only while an updraft is ready, so with all of them
+/// used the recharge has no hint to follow: it is drawn on its own where the hint was
+/// (or at the hint row's usual place), as "Updraft ×0 (6 s)".
+unsafe fn draw_updraft_recharge(api: &Api, frame: u64) {
+    let seen = *UPDRAFT_HINT.lock().unwrap();
+    if seen.is_some_and(|(at, _)| frame.saturating_sub(at) <= HINT_FRAMES) {
+        return;
+    }
+    let Some((left, progress)) = crate::movement::updrafts() else { return };
+    if progress <= 0.0 {
+        return;
+    }
+    let text = format!("Updraft {}", updraft_text(left, progress));
+    log_updraft_text("alone", &text);
+    let mut layer = Layer::new();
+    let root = api.begin_layer(&mut layer, &UiStr::name("shroudlinkUpdraftRecharge"), LAYER_HUD);
+    let mut root_frame = Frame::new();
+    api.open_root(&mut root_frame, root);
+    let screen = api.rect(&root_frame);
+    let width = HINT_CHAR_WIDTH * text.chars().count() as f32 + HINT_GAP;
+    // the hint row sits centred at about 86 % of the height (931 of 1080, measured)
+    let (x, y) = match seen {
+        Some((_, r)) if r[2] > 0.0 => (r[0], r[1]),
+        _ => ((screen[2] - width) / 2.0, screen[3] * HINT_ROW_Y),
+    };
+    let mut column = Frame::new();
+    api.open_column(&mut column, &UiStr::name("shroudlinkUpdraftRechargeAt"), 0.0);
+    api.set_alignment(&column, 0x0101);
+    api.set_padding(&column, [x.max(0.0), y.max(0.0), 0.0, 0.0]);
+    let mut text_frame = Frame::new();
+    api.open_column(&mut text_frame, &UiStr::name("shroudlinkUpdraftRechargeText"), 0.0);
+    api.set_size(&text_frame, width, HINT_HEIGHT);
+    api.set_alignment(&text_frame, 0x0202);
+    api.text(&text, STYLE_TITLE);
+    api.close_frame(&mut text_frame);
+    api.close_frame(&mut column);
+    api.close_frame(&mut root_frame);
+    api.end_layer(&mut layer);
+}
+
+/// UI frames after the last Updraft hint in which it still counts as shown
+const HINT_FRAMES: u64 = 3;
+/// the key hint row's top as a share of the screen height
+const HINT_ROW_Y: f32 = 931.2 / 1080.0;
 
 /// The updraft count in the row of key hints: its width per character (a guess for the
 /// title font), a gap before it, and the row's height (28.8 in game).

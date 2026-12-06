@@ -18,6 +18,7 @@
 mod attributes;
 mod buffs;
 mod components;
+mod death;
 mod events;
 mod fields;
 mod game;
@@ -192,6 +193,11 @@ fn init() {
     if hooks::available(hooks::Feature::Movement) {
         if let Err(e) = movement::install() {
             hooks::disable(hooks::Feature::Movement, e);
+        }
+    }
+    if hooks::available(hooks::Feature::Death) {
+        if let Err(e) = death::install() {
+            hooks::disable(hooks::Feature::Death, e);
         }
     }
     selftest::install();

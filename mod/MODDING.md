@@ -94,6 +94,11 @@ A mod can:
   and other state the player's PC simulates too must change there as well, or the server's
   copy wins (`set_movement` does both for extra updrafts). `mods/travel`, `mods/storage`, `mods/lantern` and `mods/assistants`
   use them.
+- save an entity from **death** once (host v13): `world.set_death_guard(player, 0.3)` arms a
+  guard; a blow that would kill leaves the entity at 30 % of its maximum health instead and
+  uses the guard up, which `world.death_guard(player)` (None) then tells. The core runs
+  right before the game's death system (`server/src/death.rs`), so nothing of the game's is
+  skipped; the cooldown is the mod's. The feature `death` switches off alone after an update.
 
 Equipped items, the item in hand and the actionbar are always protected by the core.
 `mods/chestsort` is a complete real-world mod (categories, sorting, locks, UI with tests).

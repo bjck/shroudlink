@@ -73,6 +73,8 @@ static API: HostApi = HostApi {
     write_field: crate::fields::api_write_field,
     field_offset: crate::fields::api_field_offset,
     set_updraft_recharge: crate::movement::api_set_updraft_recharge,
+    set_death_guard: crate::death::api_set_death_guard,
+    death_guard: crate::death::api_death_guard,
 };
 
 /// Ticks handed to v5 mods, for the self-test.

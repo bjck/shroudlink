@@ -108,6 +108,9 @@ pub struct Skill {
     pub summons: Summons,
     /// better loot rolls per rank (`World::set_loot_boost`, the best rank online counts)
     pub treasure: bool,
+    /// a blow that would kill leaves the player alive instead (`World::set_death_guard`):
+    /// seconds until it works again at rank 1, and how many fewer each further rank
+    pub death_save: (f32, f32),
     /// the game skill the effect builds on, named in the tooltip
     pub needs: Option<&'static str>,
     pub branch: Branch,
@@ -118,7 +121,7 @@ pub struct Skill {
 /// A skill with the common defaults: 1 point per rank, not verified, no requirement.
 #[allow(clippy::too_many_arguments)]
 const fn skill(branch: Branch, at: (f32, u8), key: &'static str, name: &'static str, slots: &'static [(&'static str, f64)], max_rank: u32, effect: &'static str, icon: u32) -> Skill {
-    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), fall: 0.0, summons: Summons::None, treasure: false, needs: None, branch, at }
+    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), fall: 0.0, summons: Summons::None, treasure: false, death_save: (0.0, 0.0), needs: None, branch, at }
 }
 
 impl Skill {
@@ -148,6 +151,9 @@ impl Skill {
     }
     const fn treasure(self) -> Skill {
         Skill { treasure: true, ..self }
+    }
+    const fn death_save(self, first: f32, step: f32) -> Skill {
+        Skill { death_save: (first, step), ..self }
     }
 }
 
@@ -190,6 +196,7 @@ pub const SKILLS: &[Skill] = &[
     // Defender
     skill(Defender, (0.0, 1), "toughness", "Toughness", &[("Health_Max_Adder", 60.0)], 5, "+60 maximum health", 0),
     skill(Defender, (0.0, 2), "vitality", "Regeneration", &[("HealthRechargeMod", 0.1)], 5, "10 % faster health regeneration", 0).requires("toughness"),
+    skill(Defender, (0.0, 3), "cheat_death", "Cheat death", &[], 3, "A blow that would kill you leaves you at 30 % health instead: once every 5 minutes, every 4 at rank 2, every 3 at rank 3", 0xf0ca_1815).cost(4).requires("vitality").death_save(300.0, 60.0), // Martyr
     skill(Defender, (-25.0, 1), "bulwark", "Bulwark", &[("ArmorPoints_Physical_Adder", 12.0)], 5, "+12 physical armour", 0),
     skill(Defender, (-25.0, 2), "parry", "Parry master", &[("ParryProficiency_Adder", 0.1)], 5, "Better parries", 0).requires("bulwark"),
     skill(Defender, (25.0, 1), "ward", "Spell ward", &[("ArmorPoints_Magical_Adder", 12.0)], 5, "+12 magic armour", 0),
@@ -438,6 +445,16 @@ impl Account {
         })
     }
 
+    /// Seconds between saves from death (None: no rank of Cheat death).
+    pub fn death_save(&self) -> Option<f32> {
+        SKILLS
+            .iter()
+            .zip(self.paragon)
+            .filter(|(s, r)| *r > 0 && s.death_save.0 > 0.0)
+            .map(|(s, r)| (s.death_save.0 - s.death_save.1 * (r - 1) as f32).max(10.0))
+            .reduce(f32::min)
+    }
+
     /// Ranks of Treasure hunter.
     pub fn treasure(&self) -> u32 {
         SKILLS.iter().zip(self.paragon).filter(|(s, _)| s.treasure).map(|(_, r)| r).sum()
@@ -651,6 +668,18 @@ mod tests {
         for branch in Branch::ALL {
             assert!(branch.description().starts_with(char::is_uppercase));
         }
+    }
+
+    #[test]
+    fn cheat_death_comes_back_faster_per_rank() {
+        let s = Settings::default();
+        let key = |k: &str| SKILLS.iter().position(|x| x.key == k).unwrap();
+        let mut a = Account { level: 100, ..Account::default() };
+        assert_eq!(a.death_save(), None);
+        assert!(a.learn(key("toughness"), &s) && a.learn(key("vitality"), &s) && a.learn(key("cheat_death"), &s));
+        assert_eq!(a.death_save(), Some(300.0));
+        assert!(a.learn(key("cheat_death"), &s) && a.learn(key("cheat_death"), &s));
+        assert_eq!(a.death_save(), Some(180.0));
     }
 
     #[test]

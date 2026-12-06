@@ -23,6 +23,7 @@
 //!   does not add twice and a restart starts over.
 //! - Saved in `shroudlink_ascension.json` next to the server (`.new`, then renamed).
 
+mod cheat_death;
 mod fall;
 mod progress;
 mod summons;
@@ -31,6 +32,7 @@ mod torment;
 use std::collections::HashMap;
 use std::path::Path;
 
+use cheat_death::CheatDeath;
 use fall::Fall;
 use summons::Summons;
 use torment::Torment;
@@ -116,6 +118,7 @@ pub struct Ascension {
     trees_sent: Vec<u64>,
     fall: Fall,
     summons: Summons,
+    cheat_death: CheatDeath,
     /// players whose Paragon ranks came back at the Flame, and when
     flame_resets: HashMap<u32, std::time::Instant>,
 }
@@ -591,6 +594,7 @@ impl Mod for Ascension {
         if let Some(player) = self.players.remove(&client) {
             self.applied.remove(&player);
             self.fall.forget(player);
+            self.cheat_death.forget(&host.world(), player);
             host.world().set_movement(player, 0, 0);
             host.world().set_updraft_recharge(player, 0.0);
         }
@@ -676,6 +680,7 @@ impl Mod for Ascension {
             let Some(player) = world.player_of(client) else { continue };
             if let Some(old) = self.players.insert(client, player).filter(|&old| old != player) {
                 self.applied.remove(&old);
+                self.cheat_death.forget(&world, old);
                 // a new entity: its movement grant goes out again
                 self.trees_sent.retain(|&c| c != client);
             }
@@ -685,9 +690,14 @@ impl Mod for Ascension {
             }
         }
         let players: Vec<u32> = self.players.values().copied().collect();
+        let mut notes = Vec::new();
         for &player in &players {
-            let Some(a) = world.player_account(player).and_then(|k| self.accounts.get(&k)) else { continue };
+            let Some((key, a)) = world.player_account(player).and_then(|k| Some((k, self.accounts.get(&k)?))) else { continue };
             self.fall.update(&world, player, a.fall());
+            if let Some(text) = self.cheat_death.update(&world, player, key, a.death_save()) {
+                log!("ascension: player {player}: {text}");
+                notes.extend(self.client_of(player).map(|c| (c, text)));
+            }
             let (permanent, levels) = a.summons();
             if self.ticks % SUMMONS_EVERY == 0 {
                 let changed = self.summons.update(&world, player, &players, permanent, levels);
@@ -699,6 +709,9 @@ impl Mod for Ascension {
         self.sweep(&world);
         // the Paragon tree goes out once a client's account is known, before its tab is opened
         let waiting: Vec<u64> = self.clients.iter().copied().filter(|c| !self.trees_sent.contains(c) && self.players.get(c).is_some_and(|&p| world.player_account(p).is_some())).collect();
+        for (client, text) in notes {
+            host.send(client, &ToClient::Notify { owner: ID.into(), text }.to_message());
+        }
         for client in waiting {
             self.send_tree(host, client);
         }

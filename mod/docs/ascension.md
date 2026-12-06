@@ -110,7 +110,7 @@ What players and other mods ask for (November 2026):
 |---|---|
 | Explorer | glide, updraft, endless, shroud, feather, weightless, stamina, climb, speed, swim, breath |
 | Survivor | mining, fishing, treasure, rested, comfort, regen, medic, lifesaver, cold |
-| Defender | toughness, vitality, bulwark, parry, ward, mend |
+| Defender | toughness, vitality, bulwark, parry, ward, mend, cheat_death |
 | Fighter | one_handed, hunter, two_handed, rhythm, keen, dagger, precision, backstab, bow, draw, magic, cast, necromancer, undying, bonelord |
 
 The tree on the SKILLS page puts a hub per branch around the start node; a skill sits on
@@ -150,6 +150,15 @@ hook on the animation speed: see Ideas.
   `EnemyScaling` does the rest as for Torment. Open: whether `preventDestroy` also keeps
   the spell's pool from replacing the oldest skeleton (more skeletons than
   `MaxSkeletonSpellCount`), and whether owner and pool are stored per entity (logged once).
+- **Cheat death** (`cheat_death.rs`): the game has no "cannot die" flag and no death-save
+  effect, so the core gained one (`World::set_death_guard`, host v13, feature `death`): the
+  game decides death in one system (health below 1, unless Spawning, sets Dead and raises
+  `EntityDiedEvent`), and right before it a guarded entity below 1 health gets 30 % of its
+  maximum back and its guard is used up. The mod arms the guard while the skill is ready,
+  takes a missing guard as a save (tells the player, logs it) and arms it again after the
+  cooldown: 5 minutes, 4 at rank 2, 3 at rank 3. The cooldown belongs to the account, so
+  leaving does not reset it; it is not saved across server restarts. Open: whether the
+  blow's own death animation or knock-down still plays.
 - **Loot** (Treasure hunter): the highest rank online multiplies the five rarity weights of
   `World::set_loot_boost` (common / 1.03 per rank, epic +4 %, legendary +6 %), with or
   without Torment, whose own rarity grew to rare +10 %, epic +15 %, legendary +25 % per

@@ -7,7 +7,8 @@ in four branches:
   Explorer  longer glides, more updrafts, softer falls (up to none at all), more time in
             the Shroud, faster swimming and more breath
   Survivor  mining, fishing, rest, comfort, reviving friends, better loot
-  Defender  health, armour, regeneration, parrying, healing
+  Defender  health, armour, regeneration, parrying, healing, and cheating death: a blow
+            that would kill you leaves you at 30 % health, once every few minutes
   Fighter   weapon masteries, critical hits, cheaper spells, and an army of the dead:
             more skeletons that stay until slain and fight above your level
 

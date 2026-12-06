@@ -37,6 +37,8 @@ pub enum Feature {
     Loot,
     /// movement abilities for mods: extra updrafts (`server/src/movement.rs`)
     Movement,
+    /// one-shot saves from death for mods (`server/src/death.rs`)
+    Death,
 }
 
 impl Feature {
@@ -52,6 +54,7 @@ impl Feature {
             Feature::Attributes => "attributes",
             Feature::Loot => "loot",
             Feature::Movement => "movement",
+            Feature::Death => "death",
         }
     }
 }
@@ -102,6 +105,8 @@ pub const POINTS: &[HookPoint] = &[
     // FUN_140166d60(out, gen, lootSys, defaults, req): the generator state of every loot roll
     HookPoint { name: "loot_gen_init", feature: Feature::Loot, signature: "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 48 8B 7C 24 60" },
     // FUN_1400ca7c0(system): the glider system (updrafts), the same code as the client's
+    // FUN_14008a5a0(system): the death system (health below 1: Dead, EntityDiedEvent)
+    HookPoint { name: "death_system", feature: Feature::Death, signature: "40 55 56 48 8D 6C 24 E8 48 81 EC 18 01 00 00 41 B8 88 00 00 00" },
     HookPoint { name: "glider", feature: Feature::Movement, signature: "48 89 4C 24 08 55 53 48 8D AC 24 C8 F5 FF FF 48 81 EC 38 0B 00 00 41 B8 C8 05 00 00 48 8D 55 F0 48 8B D9 E8" },
     // FUN_14003fb40(ctx): zeroes an inventory context. Build 27094742 reordered its stores
     // (same layout up to +0x71a8), so the signature starts at the new first stores.
@@ -157,7 +162,7 @@ pub fn disable(feature: Feature, reason: String) {
     registry().disabled.insert(feature, reason);
 }
 
-pub const FEATURES: &[Feature] = &[Feature::Channel, Feature::Inventory, Feature::MoveAll, Feature::GameEvents, Feature::WorldContext, Feature::Buffs, Feature::Items, Feature::Attributes, Feature::Loot, Feature::Movement];
+pub const FEATURES: &[Feature] = &[Feature::Channel, Feature::Inventory, Feature::MoveAll, Feature::GameEvents, Feature::WorldContext, Feature::Buffs, Feature::Items, Feature::Attributes, Feature::Loot, Feature::Movement, Feature::Death];
 
 /// The features that work, for addons and mods (none before the scan, e.g. in unit tests).
 pub fn working() -> Vec<&'static str> {
