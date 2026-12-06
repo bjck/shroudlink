@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use chestsort_common::log;
-use chestsort_common::movement::{recharge_runs, updraft_rule, INPUT_JUMP, LOCOMOTION_SIZE, MAX_EXTRA_UPDRAFTS};
+use chestsort_common::movement::{recharge_runs, updraft_rule, FLAGS, INPUT_JUMP, LOCOMOTION_SIZE, MAX_EXTRA_UPDRAFTS, RUNS_PER_SECOND, USED_MASK, USED_SHIFT};
 use retour::GenericDetour;
 
 use crate::game::{Ctx, EntityRecord};
@@ -41,6 +41,9 @@ static GRANTS: LazyLock<Mutex<HashMap<u32, u32>>> = LazyLock::new(|| Mutex::new(
 /// glider-system runs per recharged updraft, per player entity
 static RECHARGE: LazyLock<Mutex<HashMap<u32, u32>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static ANY: AtomicBool = AtomicBool::new(false);
+/// glider-system runs and when counting started, for measuring the server's tick
+/// (`RUNS_PER_SECOND`; logged a few times)
+static RATE: Mutex<Option<(std::time::Instant, u64, u32)>> = Mutex::new(None);
 /// players whose components were found or missed (logged once each)
 static SEEN: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
 
@@ -91,11 +94,35 @@ unsafe extern "system" fn glider_hook(system: u64) -> u64 {
                 };
                 once(entity, true, || format!("locomotion at {:#x}, input at {:#x}, actor at {:#x}", locomotion as usize, input as usize, actor as usize));
                 let held = *input & (1u64 << INPUT_JUMP) != 0;
+                let used = |l: *mut u8| (*(l.add(FLAGS) as *const u16) & USED_MASK) >> USED_SHIFT;
+                let before = used(locomotion);
                 updraft_rule(locomotion, actor, Some(held), extra, recharge.get(&entity).copied().unwrap_or(0));
+                let after = used(locomotion);
+                // an extra updraft given (up) or recharged (down, while gliding); a landing
+                // resets the count and is not news
+                if after > before || (after + 1 == before && after > 0) || (after == 0 && before == 1) {
+                    log!("movement: player {entity}: extra updrafts used {before} -> {after} of {extra}");
+                }
             }
         });
     }
+    measure_rate();
     GLIDER.get().unwrap().call(system)
+}
+
+/// Logs the server's glider-system runs per second three times (recharge intervals are
+/// counted in runs at `RUNS_PER_SECOND`).
+fn measure_rate() {
+    let mut rate = RATE.lock().unwrap();
+    match *rate {
+        None => *rate = Some((std::time::Instant::now(), 0, 0)),
+        Some((_, _, 3)) => {}
+        Some((at, runs, logs)) if at.elapsed().as_secs() >= 20 => {
+            log!("movement: the server's glider system runs {:.1} times per second (the rule assumes {RUNS_PER_SECOND})", runs as f64 / at.elapsed().as_secs_f64());
+            *rate = Some((std::time::Instant::now(), 0, logs + 1));
+        }
+        Some((at, runs, logs)) => *rate = Some((at, runs + 1, logs)),
+    }
 }
 
 /// HostApi v10: extra air jumps (not applied yet) and extra updrafts per glide for a player;

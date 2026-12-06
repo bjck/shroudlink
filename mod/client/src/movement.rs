@@ -111,6 +111,12 @@ pub fn updrafts() -> Option<(u32, f32)> {
     let loco = unsafe { locomotion() }?;
     let (left, _) = unsafe { updraft_status(loco, extra, 0) }?;
     let used = unsafe { (*(loco.add(chestsort_common::movement::FLAGS) as *const u16) & chestsort_common::movement::USED_MASK) >> chestsort_common::movement::USED_SHIFT } as u32;
+    // what the prediction holds, as replicated from the server (Endless updraft relies on it)
+    static SEEN: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+    let now = (used, left);
+    if SEEN.lock().unwrap().replace(now) != Some(now) {
+        log!("movement: prediction: extra updrafts used {used} of {extra}, {left} left");
+    }
     let seconds = f32::from_bits(RECHARGE_SECS.load(Ordering::Relaxed));
     let mut clock = RECHARGE_CLOCK.lock().unwrap();
     // the server counts while extra updrafts are used and starts over when one comes back
