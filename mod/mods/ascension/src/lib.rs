@@ -3,9 +3,10 @@
 //! - **Ascension levels**: XP past the cap fills them without end. Each gives an attribute
 //!   point for one of the six primary attributes and a Paragon point, and unlocks the next
 //!   Torment level.
-//! - **Paragon** (`progress.rs` `SKILLS`): a skill tree past the game's own, in three
-//!   branches (Explorer, Survivor, Fighter) of skills that improve what the character already
-//!   does. Shown on the game's SKILLS page under its own Paragon tab, and as a list in the
+//! - **Paragon** (`progress.rs` `SKILLS`): a skill tree past the game's own, in four
+//!   branches (Explorer, Survivor, Defender, Fighter) of skills that improve what the
+//!   character already does; a few reach past attribute slots: falls (`fall.rs`), the
+//!   player's summons (`summons.rs`) and loot (Treasure hunter). Shown on the game's SKILLS page under its own Paragon tab, and as a list in the
 //!   Ascension window where the tree is not available.
 //! - **Torment** (`torment.rs`): the difficulty a player picks up to their Ascension level.
 //!   Enemies around them get stronger, loot and Ascension XP better.
@@ -22,12 +23,16 @@
 //!   does not add twice and a restart starts over.
 //! - Saved in `shroudlink_ascension.json` next to the server (`.new`, then renamed).
 
-mod torment;
+mod fall;
 mod progress;
+mod summons;
+mod torment;
 
 use std::collections::HashMap;
 use std::path::Path;
 
+use fall::Fall;
+use summons::Summons;
 use torment::Torment;
 use progress::{ascension_required, Account, Branch, Settings, SKILLS, STATS};
 use shroudlink_sdk::ui::{Event, MenuEntry, Node, ToClient, TreeLink, TreeNode, UiEvent, Window};
@@ -47,8 +52,10 @@ const PARAGON_TINT: u32 = 0xffff_3080;
 const FILE: &str = "shroudlink_ascension.json";
 /// ticks (about seconds) between saves of new XP
 const SAVE_EVERY: u32 = 30;
-/// ticks between checks for raised enemies that are gone
+/// ticks between checks for raised enemies and summons that are gone
 const FORGET_EVERY: u32 = 30;
+/// ticks between looks for new summons (a world scan per player with summon ranks)
+const SUMMONS_EVERY: u32 = 2;
 
 /// The mod's two windows: Ascension (MODS menu) and the Paragon list (from the Ascension
 /// window; the Paragon tab shows the same skills as a tree).
@@ -99,6 +106,8 @@ pub struct Ascension {
     sweep_next: usize,
     /// clients that have their Paragon tree
     trees_sent: Vec<u64>,
+    fall: Fall,
+    summons: Summons,
 }
 
 impl Ascension {
@@ -210,6 +219,7 @@ impl Ascension {
     fn sweep(&mut self, world: &World) {
         if self.ticks % FORGET_EVERY == 0 {
             self.torment.forget_gone(world);
+            self.summons.forget_gone(world);
         }
         let tormented: Vec<(u32, u32)> = self
             .players
@@ -219,10 +229,11 @@ impl Ascension {
                 (torment > 0).then_some((p, torment))
             })
             .collect();
-        // loot follows the highest Torment among the players online (the game's loot rolls
-        // carry no player; on a server of friends they mostly play together)
+        // loot follows the highest Torment and Treasure hunter among the players online (the
+        // game's loot rolls carry no player; on a server of friends they mostly play together)
         let highest = tormented.iter().map(|d| d.1).max().unwrap_or(0);
-        let (min_level, add_levels, rarity) = torment::loot(highest, self.settings.torment_min_level, self.settings.levels_per_torment);
+        let treasure = self.players.values().filter_map(|&p| Some(self.accounts.get(&world.player_account(p)?)?.treasure())).max().unwrap_or(0);
+        let (min_level, add_levels, rarity) = torment::loot(highest, treasure, self.settings.torment_min_level, self.settings.levels_per_torment);
         world.set_loot_boost(min_level, add_levels, rarity);
         if tormented.is_empty() {
             if !self.torment.raised.is_empty() {
@@ -331,7 +342,8 @@ impl Ascension {
                 // the game's font has no filled box glyph: the ranks as text
                 let after = skill.requires.and_then(|k| SKILLS.iter().find(|s| s.key == k)).map_or(String::new(), |p| format!(", after a rank of {}", p.name));
                 let cost = if skill.cost == 1 { String::new() } else { format!(", {} points a rank", skill.cost) };
-                content.push(Node::Text { text: format!("{} per rank{cost}{after}", skill.effect) });
+                let per_rank = if skill.max_rank == 1 { "" } else { " per rank" };
+                content.push(Node::Text { text: format!("{}{per_rank}{cost}{after}", skill.effect) });
             }
         }
         content.push(Node::Separator);
@@ -365,8 +377,9 @@ impl Ascension {
                 y,
                 name: skill.name.into(),
                 description: format!(
-                    "{} per rank.{} Costs {} Paragon point{} per rank.{}",
+                    "{}{}.{} Costs {} Paragon point{} per rank.{}",
                     skill.effect,
+                    if skill.max_rank == 1 { "" } else { " per rank" },
                     skill.needs.map_or(String::new(), |n| format!(" Needs the {n} skill.")),
                     skill.cost,
                     if skill.cost == 1 { "" } else { "s" },
@@ -478,6 +491,7 @@ impl Mod for Ascension {
         self.open.remove(&client);
         if let Some(player) = self.players.remove(&client) {
             self.applied.remove(&player);
+            self.fall.forget(player);
             host.world().set_movement(player, 0, 0);
             host.world().set_updraft_recharge(player, 0.0);
         }
@@ -568,6 +582,18 @@ impl Mod for Ascension {
             }
             if let Some(account) = world.player_account(player) {
                 wrote |= self.sync(&world, player, account);
+            }
+        }
+        let players: Vec<u32> = self.players.values().copied().collect();
+        for &player in &players {
+            let Some(a) = world.player_account(player).and_then(|k| self.accounts.get(&k)) else { continue };
+            self.fall.update(&world, player, a.fall());
+            let (permanent, levels) = a.summons();
+            if self.ticks % SUMMONS_EVERY == 0 {
+                let changed = self.summons.update(&world, player, &players, permanent, levels);
+                if changed > 0 {
+                    log!("ascension: {changed} summon(s) of player {player} changed (permanent {permanent}, +{levels} levels)");
+                }
             }
         }
         self.sweep(&world);

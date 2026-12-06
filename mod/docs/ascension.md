@@ -16,7 +16,7 @@ The game ends at level 50. Ascension makes it endless, in three parts that feed 
 |---|---|---|
 | **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives attribute points, Paragon points and the next Torment level. | MODS > Ascension |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
-| **Paragon** | A skill tree past the game's own: 25 skills in three branches (Explorer, Survivor, Fighter) that improve what the character already does: longer glides, more updrafts, more time in the Shroud, weapon masteries. Free to take back. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
+| **Paragon** | A skill tree past the game's own: 41 skills in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 | **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
 
 The loop: play at the cap → Ascension levels → points make the character stronger and the
@@ -80,20 +80,61 @@ What players and other mods ask for (November 2026):
 - Fall damage: its own Nexus mod (91) and a request on the official feedback board.
 - Endgame loops: Elixir Well Infestations (stat elixirs as late-game rewards), Blight and
   Banner (classes, elites, difficulty scaling), Enemy Leveler and Loot Leveler.
+- The owner's own wishes after playing it (2026-12-06): casting must not break, a
+  necromancer army with permanent skeletons, less or no fall damage, more breath, better
+  defence, attack speed for melee, more quality of life, and better drops: quality, not
+  quantity.
 
 ### The branches
 
 | Branch | Skills (key) |
 |---|---|
-| Explorer | glide, updraft, endless, shroud, stamina, climb, speed, swim |
-| Survivor | mining, fishing, rested, regen, medic, cold |
-| Fighter | one_handed, hunter, two_handed, dagger, precision, backstab, bow, draw, magic, cast, necromancer |
+| Explorer | glide, updraft, endless, shroud, feather, weightless, stamina, climb, speed, swim, breath |
+| Survivor | mining, fishing, treasure, rested, comfort, regen, medic, lifesaver, cold |
+| Defender | toughness, vitality, bulwark, parry, ward, mend |
+| Fighter | one_handed, hunter, two_handed, rhythm, keen, dagger, precision, backstab, bow, draw, magic, cast, necromancer, undying, bonelord |
 
 The tree on the SKILLS page puts a hub per branch around the start node; a skill sits on
 ring `at.1` at `at.0` degrees off its branch's direction, and one ring past the skill it
-requires. Keys are saved in `shroudlink_ascension.json`: never rename one. A removed key
-(the triple jump, `jump`, was taken out until the jump itself works) is dropped on load,
-which refunds its points.
+requires; a branch's skills stay within 40 degrees of it (`nodes_keep_apart`). Keys are
+saved in `shroudlink_ascension.json`: never rename one. A removed key (the triple jump,
+`jump`, was taken out until the jump itself works) is dropped on load, which refunds its
+points. A key may change its effect and keep its ranks: `cast` was "Cast speed" and `draw`
+"Draw speed" (both shortened charge times); they are now Spell efficiency (mana cost) and
+Sharpshooter (ranged critical hits and weak spots).
+
+### Only slots the server decides
+
+The client simulates spell and bow charging from its own copy of `RangedCombat`
+(`Spell_ChargeDurationMod`, `Spell_FireDurationMod`, `Arrow_*`); `NetworkPlayerAttributes`
+does not carry them. A server-only change made the two disagree, and the game broke off
+charged spells: Blizzard and Fireball could not be cast. A Paragon slot must be one the
+server decides or sends to the client (damage, armour, health, mana cost, oxygen,
+parry, movement). Attack and cast speed need a client building block that writes the
+same amount on the player's PC (the lost `attributes.rs` of 2026-11-17 did that), or a
+hook on the animation speed: see Ideas.
+
+### Beyond slots
+
+- **Falls** (`fall.rs`): where fall damage starts and kills is template data shared by all
+  players (`FallDamage`, 8 m and 16 m); an entity stores only `DynamicFallDamage`. While a
+  player falls (`wasFalling`) the mod lowers `fallStartAltitude` by their bonus once per
+  fall, so the landing measures a shorter fall. Mods tick once a second, a fall that hurts
+  lasts at least 1.3 s. Open: that the server decides fall damage, and that a start far
+  below the landing (Weightless: 10 000 m) gives no damage rather than something odd. The
+  first shortened fall per player is logged with the player's position.
+- **Summons** (`summons.rs`): every 2 s, the `PlayerAlly` entities with a `LifeTime` and a
+  servant `SpawnLimit` pool (Skeleton, the three necromancy gems) within 60 m of a player
+  whose `OwnerRelationship` names the player (or, without one, whose nearest player it is).
+  Undying sets `LifeTime.preventDestroy` and moves `endOfLife` 1000 lifetimes ahead; Lord
+  of bones raises Level (Level_Max first) to the player's level + 2 per rank, and
+  `EnemyScaling` does the rest as for Torment. Open: whether `preventDestroy` also keeps
+  the spell's pool from replacing the oldest skeleton (more skeletons than
+  `MaxSkeletonSpellCount`), and whether owner and pool are stored per entity (logged once).
+- **Loot** (Treasure hunter): the highest rank online multiplies the five rarity weights of
+  `World::set_loot_boost` (common / 1.03 per rank, epic +4 %, legendary +6 %), with or
+  without Torment, whose own rarity grew to rare +10 %, epic +15 %, legendary +25 % per
+  level. The number of drops stays the game's: better, not more.
 
 ### Slots and their types
 
@@ -104,7 +145,7 @@ their amounts per rank are whole numbers (the core rounds):
 | Slot | Type |
 |---|---|
 | `FogResistance_MaxAdder`, `Oxygen_MaxAdder`, `Stamina_Max_Adder` | s32 |
-| `FreezingResistance_Base`, `MaxSkeletonSpellCount` | u32 |
+| `FreezingResistance_Base`, `MaxSkeletonSpellCount`, `Comfort` | u32 |
 
 The skills' own amounts in the game (Airborne Architect and others) live in per-node
 config values of shared impact programs and were not decoded. The amounts here are first
@@ -133,16 +174,35 @@ That gives each slot's normal value and scale. Then check what a player notices,
 | cold | cold resistance on the character screen |
 | fishing | the fishing minigame |
 | masteries, hunter, backstab, precision | damage numbers / the meter mod |
-| draw, cast | draw and cast times |
+| draw | critical hits at range, weak spot damage |
+| cast | mana cost of a spell; Blizzard and Fireball cast normally |
 | necromancer | the number of skeletons a skeleton spell keeps alive |
+| undying, bonelord | skeletons stay past 60 s; their level above their heads |
+| feather, weightless | a jump from 10 to 20 m, the log line of the first fall |
+| breath | the breath bar under water |
+| toughness, bulwark, ward | health and armour on the character screen |
+| vitality, mend, parry | health refill time, healing from food and potions, parry window |
+| rhythm, keen | stamina per melee swing, critical hits |
+| comfort, lifesaver | comfort level when resting, health of a revived friend |
+| treasure | rarity of drops over an evening of play |
 
-Open: whether the client uses the slots it computes itself (gliding, climbing, swimming,
-casting), and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
+Open: whether the client uses the slots it computes itself (gliding, climbing, swimming),
+and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
 
-### Not possible with slots
+### Ideas
 
-Fall damage, glider flight and the triple jump need hooks, like the updraft
-(`docs/research/locomotion.md`).
+- **Attack speed** for melee: no player slot exists (`TimeStepMod` is not on players,
+  `ItemDamageSetup.speedMod` is per item). It needs research: the client's animation
+  playback rate and the server's hit timing, both changed the same way.
+- **Cast and draw speed back**: a client building block that writes attribute slots on the
+  player's PC too, so client and server agree.
+- **Monster summons**: a necromancer raising the enemies they kill, as servants. Needs a
+  spawn building block (an impact VM native, like buffs) and a way to turn an enemy
+  template into a `PlayerAlly`.
+- **More totems** (`MaxTotemCount`, u32) for a Survivor or Fighter skill.
+- **Auto-loot** of nearby drops, **item level past 55** (an EML data patch, phase 3).
+- Glider flight and the triple jump need hooks, like the updraft
+  (`docs/research/locomotion.md`).
 
 ## Plans
 

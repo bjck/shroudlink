@@ -38,14 +38,19 @@ pub fn target(base: f64, torment: u32, levels_per_torment: u32, min_level: f64) 
 }
 
 /// The loot boost at Torment `torment` (`World::set_loot_boost`): items at least `min_level`
-/// plus the same levels enemies get, and per Torment level 5 % fewer common, 5 % more rare,
-/// 8 % more epic and 15 % more legendary rolls. Torment 0: the game's own loot.
-pub fn loot(torment: u32, min_level: f64, levels_per_torment: u32) -> (f64, f64, [f64; 5]) {
+/// plus the same levels enemies get, and per Torment level 10 % fewer common, 10 % more
+/// rare, 15 % more epic and 25 % more legendary rolls; `treasure` (Treasure hunter ranks)
+/// multiplies the rarity further, also at Torment 0. Better, not more: the number of drops
+/// stays the game's. Torment 0 without Treasure hunter: the game's own loot.
+pub fn loot(torment: u32, treasure: u32, min_level: f64, levels_per_torment: u32) -> (f64, f64, [f64; 5]) {
+    let r = treasure as f64;
+    let treasure = [1.0 / (1.0 + 0.03 * r), 1.0, 1.0, 1.0 + 0.04 * r, 1.0 + 0.06 * r];
     if torment == 0 {
-        return (0.0, 0.0, [1.0; 5]);
+        return (0.0, 0.0, treasure);
     }
     let t = torment as f64;
-    (min_level, ((torment - 1) * levels_per_torment) as f64, [1.0 / (1.0 + 0.05 * t), 1.0, 1.0 + 0.05 * t, 1.0 + 0.08 * t, 1.0 + 0.15 * t])
+    let rarity = [1.0 / (1.0 + 0.1 * t), 1.0, 1.0 + 0.1 * t, 1.0 + 0.15 * t, 1.0 + 0.25 * t];
+    (min_level, ((torment - 1) * levels_per_torment) as f64, std::array::from_fn(|i| rarity[i] * treasure[i]))
 }
 
 fn hostile(world: &World, entity: u32) -> bool {
@@ -108,10 +113,15 @@ mod tests {
 
     #[test]
     fn loot_gets_better_with_torment() {
-        assert_eq!(loot(0, 50.0, 3), (0.0, 0.0, [1.0; 5]));
-        let (min, add, rarity) = loot(3, 50.0, 3);
+        assert_eq!(loot(0, 0, 50.0, 3), (0.0, 0.0, [1.0; 5]));
+        let (min, add, rarity) = loot(3, 0, 50.0, 3);
         assert_eq!((min, add), (50.0, 6.0));
         assert!(rarity[0] < 1.0 && rarity[4] > rarity[3] && rarity[3] > rarity[2] && rarity[2] > 1.0);
+        let (min, _, treasure) = loot(0, 10, 50.0, 3);
+        assert_eq!(min, 0.0, "Treasure hunter alone keeps item levels");
+        assert!(treasure[0] < 1.0 && treasure[4] > treasure[3] && treasure[3] > 1.0);
+        let (_, _, both) = loot(3, 10, 50.0, 3);
+        assert!(both[4] > rarity[4] && both[0] < rarity[0], "the two multiply");
     }
 
     #[test]

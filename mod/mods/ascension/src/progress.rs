@@ -12,21 +12,23 @@ pub const STATS: [(&str, &str); 6] = [
     ("int", "Intelligence"),
 ];
 
-/// The three branches of the Paragon tree, each a hub around the tree's centre.
+/// The four branches of the Paragon tree, each a hub around the tree's centre.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Branch {
     Explorer,
     Survivor,
+    Defender,
     Fighter,
 }
 
 impl Branch {
-    pub const ALL: [Branch; 3] = [Branch::Explorer, Branch::Survivor, Branch::Fighter];
+    pub const ALL: [Branch; 4] = [Branch::Explorer, Branch::Survivor, Branch::Defender, Branch::Fighter];
 
     pub fn key(self) -> &'static str {
         match self {
             Branch::Explorer => "explorer",
             Branch::Survivor => "survivor",
+            Branch::Defender => "defender",
             Branch::Fighter => "fighter",
         }
     }
@@ -35,6 +37,7 @@ impl Branch {
         match self {
             Branch::Explorer => "Explorer",
             Branch::Survivor => "Survivor",
+            Branch::Defender => "Defender",
             Branch::Fighter => "Fighter",
         }
     }
@@ -42,26 +45,43 @@ impl Branch {
     /// what the branch is about, for its hub's tooltip
     pub fn description(self) -> &'static str {
         match self {
-            Branch::Explorer => "Gliding, climbing, swimming and longer trips into the Shroud.",
-            Branch::Survivor => "Stamina, rest, cold, reviving friends, mining and fishing.",
-            Branch::Fighter => "Weapon mastery, critical hits and the Shroud's creatures.",
+            Branch::Explorer => "Gliding, falling, climbing, swimming and longer trips into the Shroud.",
+            Branch::Survivor => "Rest, comfort, reviving friends, mining, fishing and better loot.",
+            Branch::Defender => "Health, armour, regeneration and parrying.",
+            Branch::Fighter => "Weapon mastery, critical hits, spells and an army of the dead.",
         }
     }
 
-    /// direction of the branch from the tree's centre, in degrees (-90: up)
+    /// direction of the branch from the tree's centre, in degrees (-90: up); a branch's
+    /// skills stay within 45 degrees of it
     pub fn angle(self) -> f32 {
         match self {
             Branch::Explorer => -90.0,
-            Branch::Survivor => 30.0,
-            Branch::Fighter => 150.0,
+            Branch::Survivor => 0.0,
+            Branch::Defender => 90.0,
+            Branch::Fighter => 180.0,
         }
     }
 }
 
+/// What a skill does to the player's summons (skeletons and the necromancy gems' servants).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Summons {
+    None,
+    /// they no longer crumble when their time runs out
+    Permanent,
+    /// enemy levels they get above their master's level, per rank
+    Levels(f64),
+}
+
 /// A Paragon skill: ranks bought with Paragon points, each adding its amount to every
-/// slot in `slots` (attribute slot name, amount per rank; `shroudlink_sdk::attr`). Amounts
-/// are added on top of what the game, buffs and gear put there. Integer slots (u32, s32 in
-/// the game's attribute container) get whole amounts: the core rounds what it writes.
+/// slot in `slots` (attribute slot name, amount per rank; `shroudlink_sdk::attr`) on top of
+/// what the game, buffs and gear put there. Integer slots (u32, s32 in the game's attribute container)
+/// get whole amounts: the core rounds what it writes.
+///
+/// Only slots the server decides belong here. A slot the client simulates from its own
+/// copy (spell and bow charge times) makes the two disagree: the game then breaks off the
+/// action (Blizzard and Fireball could not be cast with the first "Cast speed").
 pub struct Skill {
     pub key: &'static str,
     pub name: &'static str,
@@ -82,6 +102,12 @@ pub struct Skill {
     /// used extra updrafts come back while gliding: seconds at rank 1, and how many fewer
     /// each further rank (`World::set_updraft_recharge`)
     pub recharge: (f32, f32),
+    /// metres each of the player's falls counts as shorter, per rank (`fall.rs`)
+    pub fall: f32,
+    /// what it does to the player's summons (`summons.rs`)
+    pub summons: Summons,
+    /// better loot rolls per rank (`World::set_loot_boost`, the best rank online counts)
+    pub treasure: bool,
     /// the game skill the effect builds on, named in the tooltip
     pub needs: Option<&'static str>,
     pub branch: Branch,
@@ -92,7 +118,7 @@ pub struct Skill {
 /// A skill with the common defaults: 1 point per rank, not verified, no requirement.
 #[allow(clippy::too_many_arguments)]
 const fn skill(branch: Branch, at: (f32, u8), key: &'static str, name: &'static str, slots: &'static [(&'static str, f64)], max_rank: u32, effect: &'static str, icon: u32) -> Skill {
-    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), needs: None, branch, at }
+    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), fall: 0.0, summons: Summons::None, treasure: false, needs: None, branch, at }
 }
 
 impl Skill {
@@ -114,47 +140,76 @@ impl Skill {
     const fn recharge(self, first: f32, step: f32) -> Skill {
         Skill { recharge: (first, step), ..self }
     }
+    const fn fall(self, metres: f32) -> Skill {
+        Skill { fall: metres, ..self }
+    }
+    const fn summons(self, summons: Summons) -> Skill {
+        Skill { summons, ..self }
+    }
+    const fn treasure(self) -> Skill {
+        Skill { treasure: true, ..self }
+    }
 }
 
-use Branch::{Explorer, Fighter, Survivor};
+use Branch::{Defender, Explorer, Fighter, Survivor};
 
 /// The Paragon skills: progression past the level cap that improves what a character
 /// already does (mod/docs/ascension.md has the reasons and the open questions). Movement
 /// speed (Movement_Run 5.0 m/s, Movement_Sprint 8.4 m/s for a player; Movement_Mod has no
 /// effect on players) and stamina are measured in game. The others write their slots on the
 /// server; whether the client uses the ones it computes itself (gliding, climbing,
-/// swimming, casting) is not tested yet, nor the scale of most slots: the mod logs each
-/// slot before and after its first write. The keys are saved: never rename one (the ranks
-/// of a removed key are dropped on load, which refunds their points).
-pub const SKILLS: [Skill; 25] = [
+/// swimming) is not tested yet, nor the scale of most slots: the mod logs each slot before
+/// and after its first write. The keys are saved: never rename one (the ranks of a removed
+/// key are dropped on load, which refunds their points). A key may get a new effect: its
+/// ranks stay ("cast" and "draw" did).
+pub const SKILL_COUNT: usize = SKILLS.len();
+
+pub const SKILLS: &[Skill] = &[
     // Explorer: the glider first
-    skill(Explorer, (-13.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.03)], 15, "3 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
-    skill(Explorer, (-13.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
-    skill(Explorer, (-13.0, 3), "endless", "Endless updraft", &[], 3, "a used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(8).requires("updraft").recharge(20.0, 5.0), // Blink
-    skill(Explorer, (13.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 15.0)], 20, "+15 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
-    skill(Explorer, (-40.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 10.0)], 30, "+10 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
-    skill(Explorer, (-40.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.03)], 15, "3 % less stamina used while climbing", 0).requires("stamina"),
-    skill(Explorer, (40.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.1), ("Movement_Sprint", 0.17)], 15, "+2 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
-    skill(Explorer, (40.0, 2), "swim", "Swimmer", &[("Movement_SwimRun", 0.05), ("Movement_SwimSprint", 0.08), ("Oxygen_MaxAdder", 3.0)], 10, "faster swimming and diving, +3 breath", 0x5482_295c).requires("speed"), // Water Aura; oxygen s32
+    skill(Explorer, (-11.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.03)], 15, "3 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
+    skill(Explorer, (-11.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
+    skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "a used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(8).requires("updraft").recharge(20.0, 5.0), // Blink
+    skill(Explorer, (11.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 15.0)], 20, "+15 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
+    skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 4, "falls hurt as if they were 4 m shorter (damage starts at 8 m, death at 16 m)", 0).requires("shroud").fall(4.0),
+    skill(Explorer, (11.0, 3), "weightless", "Weightless", &[], 1, "no fall damage at all", 0).cost(5).requires("feather").fall(10_000.0),
+    skill(Explorer, (-33.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 10.0)], 30, "+10 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
+    skill(Explorer, (-33.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.03)], 15, "3 % less stamina used while climbing", 0).requires("stamina"),
+    skill(Explorer, (33.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.1), ("Movement_Sprint", 0.17)], 15, "+2 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
+    skill(Explorer, (33.0, 2), "swim", "Swimmer", &[("Movement_SwimRun", 0.05), ("Movement_SwimSprint", 0.08), ("Oxygen_MaxAdder", 3.0)], 10, "faster swimming and diving, +3 breath", 0x5482_295c).requires("speed"), // Water Aura; oxygen s32
+    skill(Explorer, (33.0, 3), "breath", "Deep breath", &[("Oxygen_MaxAdder", 5.0)], 10, "+5 breath under water", 0).requires("swim"), // s32
     // Survivor
-    skill(Survivor, (-40.0, 1), "mining", "Mining", &[("ToolDamageMod_Wood", 0.05), ("ToolDamageMod_Stone", 0.05), ("ToolDamageMod_Metal", 0.05)], 20, "+5 % tool damage on wood, stone and metal", 0xfa13_85f4), // Pickaxe Specialization
-    skill(Survivor, (-40.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.05), ("FishingEndurance_Adder", 0.05)], 10, "+5 % fishing strength and endurance", 0).requires("mining"),
-    skill(Survivor, (-13.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.05)], 10, "Rested lasts 5 % longer", 0x0883_621b), // Dessert Stomach
-    skill(Survivor, (13.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.03)], 15, "3 % faster stamina regeneration", 0),
-    skill(Survivor, (13.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.05)], 10, "reviving takes 5 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
-    skill(Survivor, (40.0, 1), "cold", "Cold blood", &[("FreezingResistance_Base", 1.0)], 5, "+1 cold resistance", 0), // u32
+    skill(Survivor, (-33.0, 1), "mining", "Mining", &[("ToolDamageMod_Wood", 0.05), ("ToolDamageMod_Stone", 0.05), ("ToolDamageMod_Metal", 0.05)], 20, "+5 % tool damage on wood, stone and metal", 0xfa13_85f4), // Pickaxe Specialization
+    skill(Survivor, (-38.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.05), ("FishingEndurance_Adder", 0.05)], 10, "+5 % fishing strength and endurance", 0).requires("mining"),
+    skill(Survivor, (-24.0, 2), "treasure", "Treasure hunter", &[], 10, "better loot for everyone around: 3 % fewer common, 4 % more epic and 6 % more legendary drops", 0).cost(2).requires("mining").treasure(),
+    skill(Survivor, (-11.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.05)], 10, "Rested lasts 5 % longer", 0x0883_621b), // Dessert Stomach
+    skill(Survivor, (-11.0, 2), "comfort", "Home comforts", &[("Comfort", 1.0)], 3, "+1 comfort wherever you rest", 0).cost(2).requires("rested"), // u32
+    skill(Survivor, (11.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.03)], 15, "3 % faster stamina regeneration", 0),
+    skill(Survivor, (11.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.05)], 10, "reviving takes 5 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
+    skill(Survivor, (11.0, 3), "lifesaver", "Lifesaver", &[("Revive_Healing_Percentage", 0.05)], 5, "friends you revive come back with 5 % more health", 0).requires("medic"),
+    skill(Survivor, (33.0, 1), "cold", "Cold blood", &[("FreezingResistance_Base", 1.0)], 5, "+1 cold resistance", 0), // u32
+    // Defender
+    skill(Defender, (0.0, 1), "toughness", "Toughness", &[("Health_Max_Adder", 20.0)], 25, "+20 maximum health", 0),
+    skill(Defender, (0.0, 2), "vitality", "Regeneration", &[("HealthRechargeMod", 0.04)], 15, "4 % faster health regeneration", 0).requires("toughness"),
+    skill(Defender, (-25.0, 1), "bulwark", "Bulwark", &[("ArmorPoints_Physical_Adder", 4.0)], 25, "+4 physical armour", 0),
+    skill(Defender, (-25.0, 2), "parry", "Parry master", &[("ParryProficiency_Adder", 0.05)], 10, "better parries", 0).requires("bulwark"),
+    skill(Defender, (25.0, 1), "ward", "Spell ward", &[("ArmorPoints_Magical_Adder", 4.0)], 25, "+4 magic armour", 0),
+    skill(Defender, (25.0, 2), "mend", "Iron will", &[("HealingMod_Adder", 0.03)], 10, "+3 % healing received", 0).requires("ward"),
     // Fighter: one mastery per weapon kind
-    skill(Fighter, (-44.0, 1), "one_handed", "One-handed mastery", &[("WeaponCategoryDamageMod_Single", 0.02)], 25, "+2 % damage with one-handed weapons", 0xad15_8475), // One-Handed Specialization
-    skill(Fighter, (-44.0, 2), "hunter", "Shroud hunter", &[("DamageModAgainst_Faction_Fogger", 0.03)], 10, "+3 % damage against the Shroud's creatures", 0x8bd5_9975).requires("one_handed"), // Nemesis
-    skill(Fighter, (-22.0, 1), "two_handed", "Two-handed mastery", &[("WeaponCategoryDamageMod_TwoHand", 0.02), ("WeaponCategoryDamageMod_GreatSword", 0.02)], 25, "+2 % damage with two-handed weapons", 0xfe2b_40d4), // Two-Handed Specialization
+    skill(Fighter, (-32.0, 1), "one_handed", "One-handed mastery", &[("WeaponCategoryDamageMod_Single", 0.02)], 25, "+2 % damage with one-handed weapons", 0xad15_8475), // One-Handed Specialization
+    skill(Fighter, (-32.0, 2), "hunter", "Shroud hunter", &[("DamageModAgainst_Faction_Fogger", 0.03)], 10, "+3 % damage against the Shroud's creatures", 0x8bd5_9975).requires("one_handed"), // Nemesis
+    skill(Fighter, (-16.0, 1), "two_handed", "Two-handed mastery", &[("WeaponCategoryDamageMod_TwoHand", 0.02), ("WeaponCategoryDamageMod_GreatSword", 0.02)], 25, "+2 % damage with two-handed weapons", 0xfe2b_40d4), // Two-Handed Specialization
+    skill(Fighter, (-20.0, 2), "rhythm", "Battle rhythm", &[("StaminaDamageMod_Melee", -0.03)], 10, "melee attacks use 3 % less stamina", 0).requires("two_handed"),
+    skill(Fighter, (-20.0, 3), "keen", "Keen edge", &[("CritChance_Adder_Melee", 0.005)], 20, "+0.5 % critical chance in melee", 0).requires("rhythm"),
     skill(Fighter, (0.0, 1), "dagger", "Dagger mastery", &[("WeaponCategoryDamageMod_Dagger", 0.02)], 25, "+2 % damage with daggers", 0xb619_f987), // Dagger Specialization
-    skill(Fighter, (-11.0, 2), "precision", "Precision", &[("CritChance_Adder", 0.005), ("CritDamageMod_Adder", 0.02)], 20, "+0.5 % critical chance, +2 % critical damage", 0x40d0_ebc6).requires("dagger"), // Eagle Eye
-    skill(Fighter, (11.0, 2), "backstab", "Assassin", &[("DamageModBackstab_Adder", 0.03), ("DamageModSneak_Adder", 0.03)], 15, "+3 % backstab and sneak attack damage", 0x2426_1b53).requires("dagger"), // Sneak Attack
-    skill(Fighter, (22.0, 1), "bow", "Bow mastery", &[("WeaponCategoryDamageMod_Bow", 0.02)], 25, "+2 % damage with bows", 0x5dca_1d18), // Bow Specialization
-    skill(Fighter, (27.0, 2), "draw", "Steady draw", &[("RangedCombat_Arrow_ChargeDurationMod", -0.03)], 15, "3 % faster bow draw", 0xbd80_4792).requires("bow"), // Multi Shot
-    skill(Fighter, (44.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.02), ("WeaponCategoryDamageMod_Wand", 0.02)], 25, "+2 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
-    skill(Fighter, (44.0, 2), "cast", "Cast speed", &[("RangedCombat_Spell_ChargeDurationMod", -0.03), ("RangedCombat_Spell_FireDurationMod", -0.03)], 15, "3 % faster spell charge and cast", 0x4826_aafc).requires("magic"), // Wand Specialization
-    skill(Fighter, (44.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 1, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(10).requires("cast"), // Unity; u32
+    skill(Fighter, (-8.0, 2), "precision", "Precision", &[("CritChance_Adder", 0.005), ("CritDamageMod_Adder", 0.02)], 20, "+0.5 % critical chance, +2 % critical damage", 0x40d0_ebc6).requires("dagger"), // Eagle Eye
+    skill(Fighter, (8.0, 2), "backstab", "Assassin", &[("DamageModBackstab_Adder", 0.03), ("DamageModSneak_Adder", 0.03)], 15, "+3 % backstab and sneak attack damage", 0x2426_1b53).requires("dagger"), // Sneak Attack
+    skill(Fighter, (16.0, 1), "bow", "Bow mastery", &[("WeaponCategoryDamageMod_Bow", 0.02)], 25, "+2 % damage with bows", 0x5dca_1d18), // Bow Specialization
+    skill(Fighter, (20.0, 2), "draw", "Sharpshooter", &[("CritChance_Adder_Ranged", 0.005), ("DamageModSkillShot_Adder", 0.03)], 15, "+0.5 % critical chance at range, +3 % weak spot damage", 0xbd80_4792).requires("bow"), // Multi Shot
+    skill(Fighter, (32.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.02), ("WeaponCategoryDamageMod_Wand", 0.02)], 25, "+2 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
+    skill(Fighter, (32.0, 2), "cast", "Spell efficiency", &[("ManaCostMod", -0.03)], 10, "spells cost 3 % less mana", 0x4826_aafc).requires("magic"), // Wand Specialization
+    skill(Fighter, (32.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 3, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(5).requires("cast"), // Unity; u32
+    skill(Fighter, (26.0, 4), "undying", "Undying servants", &[], 1, "your skeletons and the necromancy gems' servants stay until they are slain", 0).cost(8).requires("necromancer").summons(Summons::Permanent),
+    skill(Fighter, (38.0, 4), "bonelord", "Lord of bones", &[], 10, "your servants fight 2 levels above your own", 0).cost(2).requires("necromancer").summons(Summons::Levels(2.0)),
 ];
 
 /// The `X_Base` slot of each of [`STATS`]: what skill nodes raise.
@@ -240,7 +295,7 @@ pub fn ascension_required(n: u32) -> u64 {
     xp_required(50 + n + 1)
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Account {
     pub level: u32,
     /// XP into the current Ascension level
@@ -250,7 +305,13 @@ pub struct Account {
     /// the Torment level the player chose (0: vanilla)
     pub torment: u32,
     /// ranks of each of [`SKILLS`]
-    pub paragon: [u32; SKILLS.len()],
+    pub paragon: [u32; SKILL_COUNT],
+}
+
+impl Default for Account {
+    fn default() -> Account {
+        Account { level: 0, xp: 0, points: [0; 6], torment: 0, paragon: [0; SKILL_COUNT] }
+    }
 }
 
 impl Account {
@@ -259,7 +320,7 @@ impl Account {
         for (i, (key, _)) in STATS.iter().enumerate() {
             points[i] = v["points"][key].as_u64().unwrap_or(0) as u32;
         }
-        let mut paragon = [0u32; SKILLS.len()];
+        let mut paragon = [0u32; SKILL_COUNT];
         for (i, skill) in SKILLS.iter().enumerate() {
             paragon[i] = v["paragon"][skill.key].as_u64().unwrap_or(0) as u32;
         }
@@ -316,6 +377,25 @@ impl Account {
             .fold(0.0, |best: f32, x| if best == 0.0 { x } else { best.min(x) })
     }
 
+    /// Metres each fall counts as shorter.
+    pub fn fall(&self) -> f32 {
+        SKILLS.iter().zip(self.paragon).map(|(s, r)| s.fall * r as f32).sum()
+    }
+
+    /// What the ranks do to summons: permanent, and enemy levels above their master's.
+    pub fn summons(&self) -> (bool, f64) {
+        SKILLS.iter().zip(self.paragon).filter(|(_, r)| *r > 0).fold((false, 0.0), |(permanent, levels), (s, r)| match s.summons {
+            Summons::Permanent => (true, levels),
+            Summons::Levels(per_rank) => (permanent, levels + per_rank * r as f64),
+            Summons::None => (permanent, levels),
+        })
+    }
+
+    /// Ranks of Treasure hunter.
+    pub fn treasure(&self) -> u32 {
+        SKILLS.iter().zip(self.paragon).filter(|(s, _)| s.treasure).map(|(_, r)| r).sum()
+    }
+
     /// Paragon points in ranks (each rank costs its skill's `cost`).
     pub fn paragon_spent(&self) -> u32 {
         SKILLS.iter().zip(self.paragon).map(|(s, r)| s.cost * r).sum()
@@ -339,7 +419,7 @@ impl Account {
 
     /// Takes every Paragon rank back (free).
     pub fn reset_paragon(&mut self) {
-        self.paragon = [0; SKILLS.len()];
+        self.paragon = [0; SKILL_COUNT];
     }
 
     /// What this account adds to each slot (by name): attribute points and Paragon ranks.
@@ -453,7 +533,7 @@ mod tests {
         assert!((mining - 0.1).abs() < 1e-9);
         a.reset_paragon();
         assert_eq!(a.paragon_unspent(&s), 2);
-        for skill in &SKILLS {
+        for skill in SKILLS {
             for (slot, _) in skill.slots {
                 assert!(shroudlink_sdk::attr::id_of(slot).is_some(), "{slot} is an attribute");
             }
@@ -481,6 +561,22 @@ mod tests {
     }
 
     #[test]
+    fn nodes_keep_apart() {
+        // positions as lib.rs draws them (ring 1 at 820, 360 per ring)
+        let at = |s: &Skill| {
+            let (deg, r) = ((s.branch.angle() + s.at.0).to_radians(), 820.0 + 360.0 * (s.at.1 - 1) as f32);
+            (r * deg.cos(), r * deg.sin())
+        };
+        for (i, a) in SKILLS.iter().enumerate() {
+            assert!(a.at.0.abs() <= 40.0, "{} strays from its branch", a.key);
+            for b in &SKILLS[..i] {
+                let ((ax, ay), (bx, by)) = (at(a), at(b));
+                assert!((ax - bx).hypot(ay - by) >= 180.0, "{} and {} overlap", a.key, b.key);
+            }
+        }
+    }
+
+    #[test]
     fn a_removed_skill_refunds_its_points() {
         let s = Settings::default();
         let a = Account::from_json(&json!({ "level": 5, "paragon": { "jump": 5, "glide": 2 } }));
@@ -503,7 +599,7 @@ mod tests {
 
     #[test]
     fn json_round_trip() {
-        let mut paragon = [0; SKILLS.len()];
+        let mut paragon = [0; SKILL_COUNT];
         paragon[0] = 1;
         paragon[2] = 2;
         paragon[SKILLS.len() - 1] = 1;

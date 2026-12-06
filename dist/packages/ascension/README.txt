@@ -5,13 +5,19 @@ without end. Every Ascension level gives you:
 
   - an attribute point for Constitution, Spirit, Endurance, Strength, Dexterity or
     Intelligence, on top of what your skills and gear give;
-  - a Paragon point for the Paragon skill tree: longer glides, more updrafts, more time
-    in the Shroud, faster swimming, weapon masteries and more;
+  - a Paragon point for the Paragon skill tree, in four branches:
+      Explorer  longer glides, more updrafts, softer falls (up to none at all), more
+                time in the Shroud, faster swimming and more breath
+      Survivor  mining, fishing, rest, comfort, reviving friends, better loot
+      Defender  health, armour, regeneration, parrying, healing
+      Fighter   weapon masteries, critical hits, cheaper spells, and an army of the
+                dead: more skeletons that stay until slain and fight above your level;
   - the next Torment level.
 
 Torment is the difficulty you pick, up to your Ascension level. From Torment 1 the hostile
 enemies around you are at least level 50, and stronger with every level; loot gets a higher
-item level and better rarity, and you earn Ascension XP faster. Torment 0 is the game as it
+item level and better rarity (better drops, not more of them), and you earn Ascension XP
+faster. Torment 0 is the game as it
 is, and you can go back to it at any time.
 
 Where to find it (press K for the MODS page):
