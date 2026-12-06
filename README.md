@@ -119,7 +119,7 @@ cargo build --release
 # singleplayer: shroudlink_server.dll as shroudlink_core.dll next to enshrouded.exe (the addon
 #   loads it) and the mods in shroudlink_mods/ there
 ```
-Tested with server build 26319703 / client 26320373. Functions are located by byte
+Tested with server build 27094742 / client 27093864. Functions are located by byte
 signatures, so most game updates need no rebuild; the EML data patches have to be
 re-applied for every build (`UPDATE-SERVER.bat`).
 

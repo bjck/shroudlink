@@ -56,6 +56,7 @@ mod tests {
         let food = data().food_of(goat_feeder).unwrap();
         assert_eq!(crate::names::item(food), "Goat Feeding");
         assert_eq!(data().recipe(food).unwrap().makes(food), 50);
-        assert_eq!(data().feeders.len(), 9);
+        // 9 + the Cozy Winter DLC's piglet (build 27094742)
+        assert_eq!(data().feeders.len(), 10);
     }
 }

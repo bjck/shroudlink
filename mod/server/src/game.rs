@@ -124,7 +124,7 @@ pub struct ItemInfo {
     pub max_stack: u16,
 }
 
-// `ItemInfo.flags` (+0x5d8) bit 1 is `HasPIDE`: the item owns an entity with its
+// `ItemInfo.flags` (+0x5dc since build 27094742) bit 1 is `HasPIDE`: the item owns an entity with its
 // durability, level and perks. Vanilla quick stacking skips those items; the
 // category deposit does not need to, as the transfer moves the PIDE with the slot.
 

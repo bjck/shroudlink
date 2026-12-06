@@ -82,8 +82,9 @@ pub const POINTS: &[HookPoint] = &[
     HookPoint { name: "give_items", feature: Feature::Items, signature: "4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 48 8D AC 24 60 FF FF FF" },
     // FUN_1401b3c00(out, ctx, slot, count, clear): takes items out of a slot
     HookPoint { name: "take_items", feature: Feature::Items, signature: "40 53 55 57 41 54 41 56 48 83 EC 60" },
-    // FUN_14003aba0(ctx): zeroes an inventory context
-    HookPoint { name: "init_ctx", feature: Feature::WorldContext, signature: "33 D2 33 C0 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48 89 81 80 00 00 00" },
+    // FUN_14003fb40(ctx): zeroes an inventory context. Build 27094742 reordered its stores
+    // (same layout up to +0x71a8), so the signature starts at the new first stores.
+    HookPoint { name: "init_ctx", feature: Feature::WorldContext, signature: "33 D2 48 8D 81 18 01 00 00 88 91 8C 00 00 00 88 91 B0 00 00 00 48 89 91 E0 00 00 00 48 89 11 48 89 51 08" },
 ];
 
 pub struct Registry {

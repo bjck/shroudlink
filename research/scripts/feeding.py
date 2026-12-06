@@ -25,10 +25,11 @@ def main():
     food = {}  # animal -> food item
     feeders = {}  # animal -> feeder item
     for item, name in names.items():
-        m = re.match(r"^Material_T\d+_([A-Za-z]+)_Feeding$", name)
+        # DLC items carry a suffix: Animal_Pet_Feeder_Piglet_CozyWinterDLC
+        m = re.match(r"^Material_T\d+_([A-Za-z]+)_Feeding(?:_\w+)?$", name)
         if m:
             food[m.group(1).lower()] = item
-        m = re.match(r"^Animal_(?:Farm|Pet)_Feeder_([A-Za-z]+)$", name)
+        m = re.match(r"^Animal_(?:Farm|Pet)_Feeder_([A-Za-z]+)(?:_\w+)?$", name)
         if m:
             feeders[m.group(1).lower()] = item
     foods = set(food.values())
