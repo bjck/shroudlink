@@ -166,50 +166,50 @@ pub const SKILL_COUNT: usize = SKILLS.len();
 
 pub const SKILLS: &[Skill] = &[
     // Explorer: the glider first
-    skill(Explorer, (-11.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.03)], 15, "3 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
+    skill(Explorer, (-11.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.06)], 5, "6 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
     skill(Explorer, (-11.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
-    skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "a used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(8).requires("updraft").recharge(20.0, 5.0), // Blink
-    skill(Explorer, (11.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 15.0)], 20, "+15 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
-    skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 4, "falls hurt as if they were 4 m shorter (damage starts at 8 m, death at 16 m)", 0).requires("shroud").fall(4.0),
-    skill(Explorer, (11.0, 3), "weightless", "Weightless", &[], 1, "no fall damage at all", 0).cost(5).requires("feather").fall(10_000.0),
-    skill(Explorer, (-33.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 10.0)], 30, "+10 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
-    skill(Explorer, (-33.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.03)], 15, "3 % less stamina used while climbing", 0).requires("stamina"),
-    skill(Explorer, (33.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.1), ("Movement_Sprint", 0.17)], 15, "+2 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
-    skill(Explorer, (33.0, 2), "swim", "Swimmer", &[("Movement_SwimRun", 0.05), ("Movement_SwimSprint", 0.08), ("Oxygen_MaxAdder", 3.0)], 10, "faster swimming and diving, +3 breath", 0x5482_295c).requires("speed"), // Water Aura; oxygen s32
-    skill(Explorer, (33.0, 3), "breath", "Deep breath", &[("Oxygen_MaxAdder", 5.0)], 10, "+5 breath under water", 0).requires("swim"), // s32
+    skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "A used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(4).requires("updraft").recharge(20.0, 5.0), // Blink
+    skill(Explorer, (11.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 60.0)], 5, "+60 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
+    skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 4, "Falls hurt as if they were 4 m shorter (damage starts at 8 m, death at 16 m)", 0).requires("shroud").fall(4.0),
+    skill(Explorer, (11.0, 3), "weightless", "Weightless", &[], 1, "No fall damage at all", 0).cost(5).requires("feather").fall(10_000.0),
+    skill(Explorer, (-33.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 50.0)], 5, "+50 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
+    skill(Explorer, (-33.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.06)], 5, "6 % less stamina used while climbing", 0).requires("stamina"),
+    skill(Explorer, (33.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.3), ("Movement_Sprint", 0.5)], 5, "+6 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
+    skill(Explorer, (33.0, 2), "swim", "Swimmer", &[("Movement_SwimRun", 0.1), ("Movement_SwimSprint", 0.16), ("Oxygen_MaxAdder", 6.0)], 5, "Faster swimming and diving, +6 breath", 0x5482_295c).requires("speed"), // Water Aura; oxygen s32
+    skill(Explorer, (33.0, 3), "breath", "Deep breath", &[("Oxygen_MaxAdder", 10.0)], 5, "+10 breath under water", 0).requires("swim"), // s32
     // Survivor
-    skill(Survivor, (-33.0, 1), "mining", "Mining", &[("ToolDamageMod_Wood", 0.05), ("ToolDamageMod_Stone", 0.05), ("ToolDamageMod_Metal", 0.05)], 20, "+5 % tool damage on wood, stone and metal", 0xfa13_85f4), // Pickaxe Specialization
-    skill(Survivor, (-38.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.05), ("FishingEndurance_Adder", 0.05)], 10, "+5 % fishing strength and endurance", 0).requires("mining"),
-    skill(Survivor, (-24.0, 2), "treasure", "Treasure hunter", &[], 10, "better loot for everyone around: 3 % fewer common, 4 % more epic and 6 % more legendary drops", 0).cost(2).requires("mining").treasure(),
-    skill(Survivor, (-11.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.05)], 10, "Rested lasts 5 % longer", 0x0883_621b), // Dessert Stomach
+    skill(Survivor, (-33.0, 1), "mining", "Mining", &[("ToolDamageMod_Wood", 0.2), ("ToolDamageMod_Stone", 0.2), ("ToolDamageMod_Metal", 0.2)], 5, "+20 % tool damage on wood, stone and metal", 0xfa13_85f4), // Pickaxe Specialization
+    skill(Survivor, (-38.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.1), ("FishingEndurance_Adder", 0.1)], 5, "+10 % fishing strength and endurance", 0).requires("mining"),
+    skill(Survivor, (-24.0, 2), "treasure", "Treasure hunter", &[], 5, "Better loot for everyone around: 6 % fewer common, 8 % more epic and 12 % more legendary drops", 0).cost(2).requires("mining").treasure(),
+    skill(Survivor, (-11.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.1)], 5, "Rested lasts 10 % longer", 0x0883_621b), // Dessert Stomach
     skill(Survivor, (-11.0, 2), "comfort", "Home comforts", &[("Comfort", 1.0)], 3, "+1 comfort wherever you rest", 0).cost(2).requires("rested"), // u32
-    skill(Survivor, (11.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.03)], 15, "3 % faster stamina regeneration", 0),
-    skill(Survivor, (11.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.05)], 10, "reviving takes 5 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
-    skill(Survivor, (11.0, 3), "lifesaver", "Lifesaver", &[("Revive_Healing_Percentage", 0.05)], 5, "friends you revive come back with 5 % more health", 0).requires("medic"),
+    skill(Survivor, (11.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.06)], 5, "6 % faster stamina regeneration", 0),
+    skill(Survivor, (11.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.1)], 5, "Reviving takes 10 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
+    skill(Survivor, (11.0, 3), "lifesaver", "Lifesaver", &[("Revive_Healing_Percentage", 0.05)], 5, "Friends you revive come back with 5 % more health", 0).requires("medic"),
     skill(Survivor, (33.0, 1), "cold", "Cold blood", &[("FreezingResistance_Base", 1.0)], 5, "+1 cold resistance", 0), // u32
     // Defender
-    skill(Defender, (0.0, 1), "toughness", "Toughness", &[("Health_Max_Adder", 20.0)], 25, "+20 maximum health", 0),
-    skill(Defender, (0.0, 2), "vitality", "Regeneration", &[("HealthRechargeMod", 0.04)], 15, "4 % faster health regeneration", 0).requires("toughness"),
-    skill(Defender, (-25.0, 1), "bulwark", "Bulwark", &[("ArmorPoints_Physical_Adder", 4.0)], 25, "+4 physical armour", 0),
-    skill(Defender, (-25.0, 2), "parry", "Parry master", &[("ParryProficiency_Adder", 0.05)], 10, "better parries", 0).requires("bulwark"),
-    skill(Defender, (25.0, 1), "ward", "Spell ward", &[("ArmorPoints_Magical_Adder", 4.0)], 25, "+4 magic armour", 0),
-    skill(Defender, (25.0, 2), "mend", "Iron will", &[("HealingMod_Adder", 0.03)], 10, "+3 % healing received", 0).requires("ward"),
+    skill(Defender, (0.0, 1), "toughness", "Toughness", &[("Health_Max_Adder", 60.0)], 5, "+60 maximum health", 0),
+    skill(Defender, (0.0, 2), "vitality", "Regeneration", &[("HealthRechargeMod", 0.1)], 5, "10 % faster health regeneration", 0).requires("toughness"),
+    skill(Defender, (-25.0, 1), "bulwark", "Bulwark", &[("ArmorPoints_Physical_Adder", 12.0)], 5, "+12 physical armour", 0),
+    skill(Defender, (-25.0, 2), "parry", "Parry master", &[("ParryProficiency_Adder", 0.1)], 5, "Better parries", 0).requires("bulwark"),
+    skill(Defender, (25.0, 1), "ward", "Spell ward", &[("ArmorPoints_Magical_Adder", 12.0)], 5, "+12 magic armour", 0),
+    skill(Defender, (25.0, 2), "mend", "Iron will", &[("HealingMod_Adder", 0.06)], 5, "+6 % healing received", 0).requires("ward"),
     // Fighter: one mastery per weapon kind
-    skill(Fighter, (-32.0, 1), "one_handed", "One-handed mastery", &[("WeaponCategoryDamageMod_Single", 0.02)], 25, "+2 % damage with one-handed weapons", 0xad15_8475), // One-Handed Specialization
-    skill(Fighter, (-32.0, 2), "hunter", "Shroud hunter", &[("DamageModAgainst_Faction_Fogger", 0.03)], 10, "+3 % damage against the Shroud's creatures", 0x8bd5_9975).requires("one_handed"), // Nemesis
-    skill(Fighter, (-16.0, 1), "two_handed", "Two-handed mastery", &[("WeaponCategoryDamageMod_TwoHand", 0.02), ("WeaponCategoryDamageMod_GreatSword", 0.02)], 25, "+2 % damage with two-handed weapons", 0xfe2b_40d4), // Two-Handed Specialization
-    skill(Fighter, (-20.0, 2), "rhythm", "Battle rhythm", &[("StaminaDamageMod_Melee", -0.03)], 10, "melee attacks use 3 % less stamina", 0).requires("two_handed"),
-    skill(Fighter, (-20.0, 3), "keen", "Keen edge", &[("CritChance_Adder_Melee", 0.005)], 20, "+0.5 % critical chance in melee", 0).requires("rhythm"),
-    skill(Fighter, (0.0, 1), "dagger", "Dagger mastery", &[("WeaponCategoryDamageMod_Dagger", 0.02)], 25, "+2 % damage with daggers", 0xb619_f987), // Dagger Specialization
-    skill(Fighter, (-8.0, 2), "precision", "Precision", &[("CritChance_Adder", 0.005), ("CritDamageMod_Adder", 0.02)], 20, "+0.5 % critical chance, +2 % critical damage", 0x40d0_ebc6).requires("dagger"), // Eagle Eye
-    skill(Fighter, (8.0, 2), "backstab", "Assassin", &[("DamageModBackstab_Adder", 0.03), ("DamageModSneak_Adder", 0.03)], 15, "+3 % backstab and sneak attack damage", 0x2426_1b53).requires("dagger"), // Sneak Attack
-    skill(Fighter, (16.0, 1), "bow", "Bow mastery", &[("WeaponCategoryDamageMod_Bow", 0.02)], 25, "+2 % damage with bows", 0x5dca_1d18), // Bow Specialization
-    skill(Fighter, (20.0, 2), "draw", "Sharpshooter", &[("CritChance_Adder_Ranged", 0.005), ("DamageModSkillShot_Adder", 0.03)], 15, "+0.5 % critical chance at range, +3 % weak spot damage", 0xbd80_4792).requires("bow"), // Multi Shot
-    skill(Fighter, (32.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.02), ("WeaponCategoryDamageMod_Wand", 0.02)], 25, "+2 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
-    skill(Fighter, (32.0, 2), "cast", "Spell efficiency", &[("ManaCostMod", -0.03)], 10, "spells cost 3 % less mana", 0x4826_aafc).requires("magic"), // Wand Specialization
-    skill(Fighter, (32.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 3, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(5).requires("cast"), // Unity; u32
-    skill(Fighter, (26.0, 4), "undying", "Undying servants", &[], 1, "your skeletons and the necromancy gems' servants stay until they are slain", 0).cost(8).requires("necromancer").summons(Summons::Permanent),
-    skill(Fighter, (38.0, 4), "bonelord", "Lord of bones", &[], 10, "your servants fight 2 levels above your own", 0).cost(2).requires("necromancer").summons(Summons::Levels(2.0)),
+    skill(Fighter, (-32.0, 1), "one_handed", "One-handed mastery", &[("WeaponCategoryDamageMod_Single", 0.1)], 5, "+10 % damage with one-handed weapons", 0xad15_8475), // One-Handed Specialization
+    skill(Fighter, (-32.0, 2), "hunter", "Shroud hunter", &[("DamageModAgainst_Faction_Fogger", 0.06)], 5, "+6 % damage against the Shroud's creatures", 0x8bd5_9975).requires("one_handed"), // Nemesis
+    skill(Fighter, (-16.0, 1), "two_handed", "Two-handed mastery", &[("WeaponCategoryDamageMod_TwoHand", 0.1), ("WeaponCategoryDamageMod_GreatSword", 0.1)], 5, "+10 % damage with two-handed weapons", 0xfe2b_40d4), // Two-Handed Specialization
+    skill(Fighter, (-20.0, 2), "rhythm", "Battle rhythm", &[("StaminaDamageMod_Melee", -0.06)], 5, "Melee attacks use 6 % less stamina", 0).requires("two_handed"),
+    skill(Fighter, (-20.0, 3), "keen", "Keen edge", &[("CritChance_Adder_Melee", 0.02)], 5, "+2 % critical chance in melee", 0).requires("rhythm"),
+    skill(Fighter, (0.0, 1), "dagger", "Dagger mastery", &[("WeaponCategoryDamageMod_Dagger", 0.1)], 5, "+10 % damage with daggers", 0xb619_f987), // Dagger Specialization
+    skill(Fighter, (-8.0, 2), "precision", "Precision", &[("CritChance_Adder", 0.01), ("CritDamageMod_Adder", 0.04)], 5, "+1 % critical chance, +4 % critical damage", 0x40d0_ebc6).requires("dagger"), // Eagle Eye
+    skill(Fighter, (8.0, 2), "backstab", "Assassin", &[("DamageModBackstab_Adder", 0.09), ("DamageModSneak_Adder", 0.09)], 5, "+9 % backstab and sneak attack damage", 0x2426_1b53).requires("dagger"), // Sneak Attack
+    skill(Fighter, (16.0, 1), "bow", "Bow mastery", &[("WeaponCategoryDamageMod_Bow", 0.1)], 5, "+10 % damage with bows", 0x5dca_1d18), // Bow Specialization
+    skill(Fighter, (20.0, 2), "draw", "Sharpshooter", &[("CritChance_Adder_Ranged", 0.01), ("DamageModSkillShot_Adder", 0.06)], 5, "+1 % critical chance at range, +6 % weak spot damage", 0xbd80_4792).requires("bow"), // Multi Shot
+    skill(Fighter, (32.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.1), ("WeaponCategoryDamageMod_Wand", 0.1)], 5, "+10 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
+    skill(Fighter, (32.0, 2), "cast", "Spell efficiency", &[("ManaCostMod", -0.06)], 5, "Spells cost 6 % less mana", 0x4826_aafc).requires("magic"), // Wand Specialization
+    skill(Fighter, (32.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 3, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(3).requires("cast"), // Unity; u32
+    skill(Fighter, (26.0, 4), "undying", "Undying servants", &[], 1, "Your skeletons and the necromancy gems' servants stay until they are slain", 0).cost(5).requires("necromancer").summons(Summons::Permanent),
+    skill(Fighter, (38.0, 4), "bonelord", "Lord of bones", &[], 5, "Your servants fight 4 levels above your own", 0).cost(2).requires("necromancer").summons(Summons::Levels(4.0)),
 ];
 
 /// The `X_Base` slot of each of [`STATS`]: what skill nodes raise.
@@ -220,14 +220,18 @@ pub const BASE_SLOTS: [&str; 6] = ["Constitution_Base", "Spirit_Base", "Enduranc
 pub struct Settings {
     /// Ascension XP per game XP
     pub xp_multiplier: f64,
-    /// attribute points per Ascension level
+    /// attribute points every `levels_per_attribute_point` Ascension levels
     pub points_per_level: u32,
+    /// Ascension levels per attribute point (5: 20 points at Ascension 100)
+    pub levels_per_attribute_point: u32,
     /// Paragon points per Ascension level
     pub paragon_per_level: u32,
     /// points one attribute can take (the client shows primary attributes as one byte)
     pub max_points_per_attribute: u32,
-    /// highest Torment level; Ascension level N unlocks Torment N up to it
+    /// highest Torment level
     pub max_torment: u32,
+    /// Ascension levels per Torment level unlocked (5: Torment 20 at Ascension 100)
+    pub levels_per_torment_unlock: u32,
     /// enemy levels added per Torment level above 1
     pub levels_per_torment: u32,
     /// the level every hostile enemy has at least from Torment 1
@@ -236,11 +240,27 @@ pub struct Settings {
     pub torment_xp_bonus: f64,
     /// metres around a player in which enemies are raised
     pub torment_radius: f64,
+    /// how much longer a kill takes per Torment level above 1 once weapons scale with the
+    /// enemies' health (0.1: 10 %; `torment::weapon_scaling`)
+    pub torment_kill_time: f64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { xp_multiplier: 1.0, points_per_level: 1, paragon_per_level: 1, max_points_per_attribute: 100, max_torment: 20, levels_per_torment: 3, torment_min_level: 50.0, torment_xp_bonus: 0.1, torment_radius: 80.0 }
+        Settings {
+            xp_multiplier: 1.0,
+            points_per_level: 1,
+            levels_per_attribute_point: 5,
+            paragon_per_level: 1,
+            max_points_per_attribute: 100,
+            max_torment: 20,
+            levels_per_torment_unlock: 5,
+            levels_per_torment: 3,
+            torment_min_level: 50.0,
+            torment_xp_bonus: 0.1,
+            torment_radius: 80.0,
+            torment_kill_time: 0.1,
+        }
     }
 }
 
@@ -252,13 +272,16 @@ impl Settings {
         Settings {
             xp_multiplier: v["xp_multiplier"].as_f64().filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(d.xp_multiplier),
             points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
+            levels_per_attribute_point: v["levels_per_attribute_point"].as_u64().map_or(d.levels_per_attribute_point, |p| p.clamp(1, 100) as u32),
             paragon_per_level: v["paragon_per_level"].as_u64().map_or(d.paragon_per_level, |p| p.min(100) as u32),
             max_points_per_attribute: v["max_points_per_attribute"].as_u64().map_or(d.max_points_per_attribute, |p| p.min(200) as u32),
             max_torment: key("max_torment", "max_depth").as_u64().map_or(d.max_torment, |p| p.min(100) as u32),
+            levels_per_torment_unlock: v["levels_per_torment_unlock"].as_u64().map_or(d.levels_per_torment_unlock, |p| p.clamp(1, 100) as u32),
             levels_per_torment: key("levels_per_torment", "levels_per_depth").as_u64().map_or(d.levels_per_torment, |p| p.min(50) as u32),
             torment_min_level: v["torment_min_level"].as_f64().filter(|l| l.is_finite() && *l >= 0.0).map_or(d.torment_min_level, |l| l.min(255.0)),
             torment_xp_bonus: key("torment_xp_bonus", "depth_xp_bonus").as_f64().filter(|b| b.is_finite() && *b >= 0.0).unwrap_or(d.torment_xp_bonus),
             torment_radius: key("torment_radius", "depth_radius").as_f64().filter(|r| r.is_finite() && *r > 0.0).map_or(d.torment_radius, |r| r.min(300.0)),
+            torment_kill_time: v["torment_kill_time"].as_f64().filter(|k| k.is_finite() && *k >= 0.0).map_or(d.torment_kill_time, |k| k.min(10.0)),
         }
     }
 
@@ -266,13 +289,16 @@ impl Settings {
         json!({
             "xp_multiplier": self.xp_multiplier,
             "points_per_level": self.points_per_level,
+            "levels_per_attribute_point": self.levels_per_attribute_point,
             "paragon_per_level": self.paragon_per_level,
             "max_points_per_attribute": self.max_points_per_attribute,
             "max_torment": self.max_torment,
+            "levels_per_torment_unlock": self.levels_per_torment_unlock,
             "levels_per_torment": self.levels_per_torment,
             "torment_min_level": self.torment_min_level,
             "torment_xp_bonus": self.torment_xp_bonus,
             "torment_radius": self.torment_radius,
+            "torment_kill_time": self.torment_kill_time,
         })
     }
 }
@@ -322,7 +348,8 @@ impl Account {
         }
         let mut paragon = [0u32; SKILL_COUNT];
         for (i, skill) in SKILLS.iter().enumerate() {
-            paragon[i] = v["paragon"][skill.key].as_u64().unwrap_or(0) as u32;
+            // a skill whose maximum went down keeps its maximum; the rest is refunded
+            paragon[i] = (v["paragon"][skill.key].as_u64().unwrap_or(0) as u32).min(skill.max_rank);
         }
         Account { level: v["level"].as_u64().unwrap_or(0) as u32, xp: v["xp"].as_u64().unwrap_or(0), points, torment: v.get("torment").or_else(|| v.get("depth")).and_then(Value::as_u64).unwrap_or(0) as u32, paragon }
     }
@@ -350,7 +377,27 @@ impl Account {
     }
 
     pub fn unspent(&self, settings: &Settings) -> u32 {
-        (self.level * settings.points_per_level).saturating_sub(self.spent())
+        self.attribute_points(settings).saturating_sub(self.spent())
+    }
+
+    /// Attribute points the Ascension level gives.
+    pub fn attribute_points(&self, settings: &Settings) -> u32 {
+        self.level / settings.levels_per_attribute_point.max(1) * settings.points_per_level
+    }
+
+    /// Takes points back for free where more are spent than the settings now give (as the
+    /// game does with an over-spent skill tree); returns whether anything was taken back.
+    pub fn validate(&mut self, settings: &Settings) -> bool {
+        let mut changed = false;
+        if self.spent() > self.attribute_points(settings) || self.points.iter().any(|&p| p > settings.max_points_per_attribute) {
+            self.reset();
+            changed = true;
+        }
+        if self.paragon_spent() > self.level * settings.paragon_per_level {
+            self.reset_paragon();
+            changed = true;
+        }
+        changed
     }
 
     /// Puts one point on stat `i`; false if none is left or the stat is full.
@@ -438,7 +485,7 @@ impl Account {
 
     /// The highest Torment level this account may choose.
     pub fn unlocked_torment(&self, settings: &Settings) -> u32 {
-        self.level.min(settings.max_torment)
+        (self.level / settings.levels_per_torment_unlock.max(1)).min(settings.max_torment)
     }
 
     /// The chosen Torment level, never above what is unlocked (settings may have changed).
@@ -486,7 +533,7 @@ mod tests {
 
     #[test]
     fn points_are_limited() {
-        let s = Settings { max_points_per_attribute: 2, ..Settings::default() };
+        let s = Settings { max_points_per_attribute: 2, levels_per_attribute_point: 1, ..Settings::default() };
         let mut a = Account { level: 3, ..Account::default() };
         assert!(a.spend(0, &s) && a.spend(0, &s));
         assert!(!a.spend(0, &s), "full");
@@ -499,7 +546,7 @@ mod tests {
 
     #[test]
     fn torment_follows_ascension() {
-        let s = Settings::default();
+        let s = Settings { levels_per_torment_unlock: 1, ..Settings::default() };
         let mut a = Account { level: 3, ..Account::default() };
         assert_eq!(a.choose_torment(10, &s), 3);
         assert_eq!(a.ascension_xp(100, &s), 130);
@@ -530,7 +577,7 @@ mod tests {
         assert!(a.learn(mining, &s) && a.learn(mining, &s));
         assert!(!a.learn(0, &s), "no point left");
         let mining: f64 = a.bonuses().iter().filter(|b| b.0 == "ToolDamageMod_Stone").map(|b| b.1).sum();
-        assert!((mining - 0.1).abs() < 1e-9);
+        assert!((mining - 0.4).abs() < 1e-9);
         a.reset_paragon();
         assert_eq!(a.paragon_unspent(&s), 2);
         for skill in SKILLS {
@@ -585,6 +632,46 @@ mod tests {
     }
 
     #[test]
+    fn ascension_100_reaches_half_the_tree_and_torment_20() {
+        let s = Settings::default();
+        let a = Account { level: 100, ..Account::default() };
+        let tree: u32 = SKILLS.iter().map(|k| k.cost * k.max_rank).sum();
+        let points = a.paragon_unspent(&s);
+        assert!((tree as f64 * 0.4..=tree as f64 * 0.6).contains(&(points as f64)), "{points} of {tree}");
+        assert_eq!(a.unlocked_torment(&s), s.max_torment);
+        assert_eq!(a.attribute_points(&s), 20);
+    }
+
+    #[test]
+    fn descriptions_start_like_sentences() {
+        for skill in SKILLS {
+            let first = skill.effect.chars().next().unwrap();
+            assert!(first.is_uppercase() || first.is_ascii_digit() || first == '+', "{}: {}", skill.key, skill.effect);
+        }
+        for branch in Branch::ALL {
+            assert!(branch.description().starts_with(char::is_uppercase));
+        }
+    }
+
+    #[test]
+    fn over_spent_points_come_back() {
+        let s = Settings::default();
+        let mut a = Account { level: 10, points: [5, 0, 0, 0, 0, 0], ..Account::default() };
+        a.paragon[0] = 5;
+        assert!(a.validate(&s), "10 levels give 2 attribute points");
+        assert_eq!((a.spent(), a.paragon_spent()), (0, 5));
+        assert!(!a.validate(&s));
+    }
+
+    #[test]
+    fn ranks_above_a_lowered_maximum_are_refunded() {
+        let a = Account::from_json(&json!({ "level": 30, "paragon": { "cast": 15 } }));
+        let cast = SKILLS.iter().position(|k| k.key == "cast").unwrap();
+        assert_eq!(a.paragon[cast], SKILLS[cast].max_rank);
+        assert_eq!(a.paragon_spent(), SKILLS[cast].max_rank * SKILLS[cast].cost);
+    }
+
+    #[test]
     fn endless_updraft_recharges_faster_per_rank() {
         let s = Settings::default();
         let key = |k: &str| SKILLS.iter().position(|x| x.key == k).unwrap();
@@ -605,7 +692,20 @@ mod tests {
         paragon[SKILLS.len() - 1] = 1;
         let a = Account { level: 4, xp: 77, points: [1, 0, 0, 2, 0, 1], torment: 2, paragon };
         assert_eq!(Account::from_json(&a.to_json()), a);
-        let s = Settings { xp_multiplier: 2.0, points_per_level: 2, paragon_per_level: 3, max_points_per_attribute: 50, max_torment: 5, levels_per_torment: 4, torment_min_level: 40.0, torment_xp_bonus: 0.2, torment_radius: 60.0 };
+        let s = Settings {
+            xp_multiplier: 2.0,
+            points_per_level: 2,
+            levels_per_attribute_point: 3,
+            paragon_per_level: 3,
+            max_points_per_attribute: 50,
+            max_torment: 5,
+            levels_per_torment_unlock: 2,
+            levels_per_torment: 4,
+            torment_min_level: 40.0,
+            torment_xp_bonus: 0.2,
+            torment_radius: 60.0,
+            torment_kill_time: 0.2,
+        };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&json!({})), Settings::default());
     }

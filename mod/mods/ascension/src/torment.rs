@@ -44,13 +44,33 @@ pub fn target(base: f64, torment: u32, levels_per_torment: u32, min_level: f64) 
 /// stays the game's. Torment 0 without Treasure hunter: the game's own loot.
 pub fn loot(torment: u32, treasure: u32, min_level: f64, levels_per_torment: u32) -> (f64, f64, [f64; 5]) {
     let r = treasure as f64;
-    let treasure = [1.0 / (1.0 + 0.03 * r), 1.0, 1.0, 1.0 + 0.04 * r, 1.0 + 0.06 * r];
+    let treasure = [1.0 / (1.0 + 0.06 * r), 1.0, 1.0, 1.0 + 0.08 * r, 1.0 + 0.12 * r];
     if torment == 0 {
         return (0.0, 0.0, treasure);
     }
     let t = torment as f64;
     let rarity = [1.0 / (1.0 + 0.1 * t), 1.0, 1.0 + 0.1 * t, 1.0 + 0.15 * t, 1.0 + 0.25 * t];
     (min_level, ((torment - 1) * levels_per_torment) as f64, std::array::from_fn(|i| rarity[i] * treasure[i]))
+}
+
+/// An enemy's maximum health at `level` (`enemy_health_for_level` `FUN_14092c3d0`, without
+/// the player count and difficulty factors, which cancel in a ratio): about
+/// `10 (1 + 0.15 L) x 1.08 x (1 + 0.01 L)^4 x 1.6 x (5 + L / 20)` (4.3k at 45, 52k at 105).
+pub fn enemy_health(level: f64) -> f64 {
+    10.0 * (1.0 + 0.15 * level) * 1.08 * (1.0 + 0.01 * level).powi(4) * 1.6 * (5.0 + level / 20.0)
+}
+
+/// How much more damage a player at Torment `torment` deals (1: the game's own). Gear
+/// stops at item level 55 and is made for enemies around level 50; a Torment enemy has
+/// [`enemy_health`] of its raised level (10 times as much at Torment 20). Weapons follow
+/// that, less `kill_time` per Torment level above 1, so a kill takes that much longer
+/// (0.1: twice as long at Torment 11) before Paragon and attributes make up for it.
+pub fn weapon_scaling(torment: u32, levels_per_torment: u32, min_level: f64, kill_time: f64) -> f64 {
+    if torment == 0 {
+        return 1.0;
+    }
+    let level = target(min_level, torment, levels_per_torment, min_level);
+    (enemy_health(level) / enemy_health(min_level) / (1.0 + kill_time * (torment - 1) as f64)).max(1.0)
 }
 
 fn hostile(world: &World, entity: u32) -> bool {
@@ -122,6 +142,16 @@ mod tests {
         assert!(treasure[0] < 1.0 && treasure[4] > treasure[3] && treasure[3] > 1.0);
         let (_, _, both) = loot(3, 10, 50.0, 3);
         assert!(both[4] > rarity[4] && both[0] < rarity[0], "the two multiply");
+    }
+
+    #[test]
+    fn weapons_follow_enemy_health() {
+        assert!((enemy_health(45.0) - 4292.0).abs() < 5.0 && (enemy_health(105.0) - 52396.0).abs() < 50.0, "the research's values");
+        assert_eq!(weapon_scaling(0, 3, 50.0, 0.1), 1.0);
+        assert_eq!(weapon_scaling(1, 3, 50.0, 0.1), 1.0);
+        let t20 = weapon_scaling(20, 3, 50.0, 0.1);
+        assert!((3.3..3.5).contains(&t20), "{t20}: health x10, kills 2.9 times as long");
+        assert!((weapon_scaling(20, 3, 50.0, 0.0) - 10.04).abs() < 0.01, "no kill time: health alone");
     }
 
     #[test]

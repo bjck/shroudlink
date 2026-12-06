@@ -57,22 +57,30 @@ const FORGET_EVERY: u32 = 30;
 /// ticks between looks for new summons (a world scan per player with summon ranks)
 const SUMMONS_EVERY: u32 = 2;
 
-/// The mod's two windows: Ascension (MODS menu) and the Paragon list (from the Ascension
-/// window; the Paragon tab shows the same skills as a tree).
+/// The tabs of the Ascension window (MODS > Ascension). The Paragon tab next to MODS shows
+/// the Paragon skills as a tree as well.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Page {
-    Ascension,
+enum Tab {
+    Attributes,
     Paragon,
+    Torment,
 }
 
-impl Page {
-    fn id(self) -> &'static str {
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Attributes, Tab::Paragon, Tab::Torment];
+
+    fn label(self) -> &'static str {
         match self {
-            Page::Ascension => "main",
-            Page::Paragon => "paragon",
+            Tab::Attributes => "Attributes",
+            Tab::Paragon => "Paragon",
+            Tab::Torment => "Torment",
         }
     }
 }
+
+const WINDOW: &str = "main";
+/// seconds in which further `UnlearnSkillEvent`s belong to the same reset at the Flame
+const FLAME_RESET_SECONDS: u64 = 30;
 
 /// What the mod added to one player entity in this server run.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,8 +103,8 @@ pub struct Ascension {
     clients: Vec<u64>,
     /// client -> its player entity, as last seen
     players: HashMap<u64, u32>,
-    /// clients with a window open, and which
-    open: HashMap<u64, Page>,
+    /// clients with the window open, and its tab
+    open: HashMap<u64, Tab>,
     /// players at the cap without a known account, told once
     warned: Vec<u32>,
     dirty: bool,
@@ -108,6 +116,8 @@ pub struct Ascension {
     trees_sent: Vec<u64>,
     fall: Fall,
     summons: Summons,
+    /// players whose Paragon ranks came back at the Flame, and when
+    flame_resets: HashMap<u32, std::time::Instant>,
 }
 
 impl Ascension {
@@ -119,6 +129,13 @@ impl Ascension {
         };
         self.settings = Settings::from_json(&v["settings"]);
         self.accounts = v["accounts"].as_object().into_iter().flatten().filter_map(|(k, a)| Some((k.parse().ok()?, Account::from_json(a)))).collect();
+        // settings or skills changed: more spent than they give comes back for free
+        for (key, a) in &mut self.accounts {
+            if a.validate(&self.settings) {
+                log!("ascension: account {key}: more points spent than Ascension {} gives now, taken back", a.level);
+                self.dirty = true;
+            }
+        }
         // what was added to which entity survives a hot reload, not a server restart
         if v["session"]["pid"].as_u64() == Some(std::process::id() as u64) {
             for a in v["session"]["applied"].as_array().into_iter().flatten() {
@@ -162,12 +179,14 @@ impl Ascension {
         self.players.iter().find(|(_, &p)| p == player).map(|(&c, _)| c)
     }
 
-    /// Adds or takes back what the account gives (attribute points, Paragon ranks) until each
-    /// slot of the player holds it on top of its own value. Returns whether anything was written.
-    fn sync(&mut self, world: &World, player: u32, account: u64) -> bool {
+    /// Adds or takes back what the account gives (attribute points, Paragon ranks, and
+    /// `weapons`, the Torment's damage factor, on `DamageMod_Multiplier`) until each slot of
+    /// the player holds it on top of its own value. Returns whether anything was written.
+    fn sync(&mut self, world: &World, player: u32, account: u64, weapons: f64) -> bool {
         let wanted: Vec<(u32, f64)> = self.accounts.get(&account).map_or_else(Vec::new, |a| {
             let mut by_slot: Vec<(u32, f64)> = Vec::new();
-            for (name, amount) in a.bonuses() {
+            let torment = (weapons > 1.0).then_some(("DamageMod_Multiplier", weapons - 1.0));
+            for (name, amount) in a.bonuses().into_iter().chain(torment) {
                 let Some(id) = attr::id_of(name) else { continue };
                 match by_slot.iter_mut().find(|s| s.0 == id) {
                     Some(s) => s.1 += amount,
@@ -250,8 +269,9 @@ impl Ascension {
         }
     }
 
-    fn window(&self, world: &World, client: u64, page: Page) -> ToClient {
-        let mut content = Vec::new();
+    fn window(&self, world: &World, client: u64, tab: Tab) -> ToClient {
+        let selected = Tab::ALL.iter().position(|&t| t == tab).unwrap_or(0) as u32;
+        let mut content = vec![Node::Tabs { id: "tabs".into(), tabs: Tab::ALL.iter().map(|t| t.label().to_string()).collect(), selected }];
         let player = self.players.get(&client).copied();
         let account = player.and_then(|p| world.player_account(p));
         match (player, account) {
@@ -259,76 +279,54 @@ impl Ascension {
             (Some(_), None) => content.push(Node::Text { text: "Your shroudlink addon is too old to keep Ascension: please update it.".into() }),
             (Some(p), Some(account)) => {
                 let a = self.accounts.get(&account).cloned().unwrap_or_default();
-                match page {
-                    Page::Ascension => self.ascension_page(world, p, &a, &mut content),
-                    Page::Paragon => self.paragon_page(&a, &mut content),
+                self.header(world, p, &a, &mut content);
+                match tab {
+                    Tab::Attributes => self.attributes_tab(&a, &mut content),
+                    Tab::Paragon => self.paragon_tab(&a, &mut content),
+                    Tab::Torment => self.torment_tab(world, p, &a, &mut content),
                 }
             }
         }
-        let title = match page {
-            Page::Ascension => "Ascension",
-            Page::Paragon => "Paragon skills",
-        };
-        ToClient::Open { owner: ID.into(), window: Window { id: page.id().into(), title: title.into(), content } }
+        ToClient::Open { owner: ID.into(), window: Window { id: WINDOW.into(), title: "Ascension".into(), content } }
     }
 
-    fn ascension_page(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
+    fn header(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
         content.push(Node::Heading { text: format!("Ascension {}", a.level) });
         let at_cap = matches!((world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)), (Some(l), Some(m)) if l >= m);
-        if !at_cap {
-            content.push(Node::Text { text: "Ascension starts at the level cap: XP you earn past it counts here.".into() });
-        }
-        content.push(Node::Text { text: format!("XP {} / {} to Ascension {}", a.xp, ascension_required(a.level), a.level + 1) });
         content.push(Node::Text {
-            text: format!(
-                "Each Ascension level gives {} attribute point(s), {} Paragon point(s) and the next Torment level.",
-                self.settings.points_per_level, self.settings.paragon_per_level
-            ),
+            text: if at_cap {
+                format!("XP {} / {} to Ascension {}", a.xp, ascension_required(a.level), a.level + 1)
+            } else {
+                "Ascension starts at the level cap: XP you earn past it counts here.".into()
+            },
         });
         content.push(Node::Separator);
-        content.push(Node::Heading { text: "Attributes".into() });
-        content.push(Node::Text { text: format!("Points to spend: {}  (at most {} per attribute)", a.unspent(&self.settings), self.settings.max_points_per_attribute) });
+    }
+
+    fn attributes_tab(&self, a: &Account, content: &mut Vec<Node>) {
+        let s = &self.settings;
+        content.push(Node::Text { text: format!("Points to spend: {}", a.unspent(s)) });
+        content.push(Node::Text {
+            text: format!(
+                "{} point{} every {} Ascension levels, at most {} per attribute, on top of what your skills and gear give.",
+                s.points_per_level,
+                if s.points_per_level == 1 { "" } else { "s" },
+                s.levels_per_attribute_point,
+                s.max_points_per_attribute
+            ),
+        });
         for (i, (key, name)) in STATS.iter().enumerate() {
             content.push(Node::Row {
                 children: vec![Node::Button { id: format!("add:{key}"), label: "+1".into() }, Node::Text { text: format!("{name} +{}", a.points[i]) }],
             });
         }
         content.push(Node::Row { children: vec![Node::Button { id: "reset".into(), label: "Take all points back".into() }] });
-        content.push(Node::Separator);
-        content.push(Node::Heading { text: "Paragon".into() });
-        content.push(Node::Text { text: format!("Points to spend: {}. Spend them on the Paragon tab next to MODS, or here as a list.", a.paragon_unspent(&self.settings)) });
-        content.push(Node::Row { children: vec![Node::Button { id: "show:paragon".into(), label: "Paragon skills".into() }] });
-        content.push(Node::Separator);
-        let unlocked = a.unlocked_torment(&self.settings);
-        if unlocked == 0 {
-            content.push(Node::Heading { text: "Torment".into() });
-            content.push(Node::Text { text: "Torment unlocks with Ascension 1: enemies around you get stronger, loot and your Ascension XP get better.".into() });
-        } else {
-            let torment = a.torment(&self.settings);
-            content.push(Node::Heading { text: format!("Torment {torment} of {unlocked}") });
-            content.push(Node::Text {
-                text: if torment == 0 {
-                    "Enemies as the game made them.".into()
-                } else {
-                    format!(
-                        "Enemies around you: at least level {:.0}{}. Loot: item level at least {:.0}{}, more rare, epic and legendary gear. Ascension XP: +{:.0} %.",
-                        self.settings.torment_min_level,
-                        if torment > 1 { format!(", then +{} levels", (torment - 1) * self.settings.levels_per_torment) } else { String::new() },
-                        self.settings.torment_min_level,
-                        if torment > 1 { format!(" +{}", (torment - 1) * self.settings.levels_per_torment) } else { String::new() },
-                        self.settings.torment_xp_bonus * torment as f64 * 100.0
-                    )
-                },
-            });
-            content.push(Node::Row {
-                children: vec![Node::Button { id: "torment:-".into(), label: "Torment -1".into() }, Node::Button { id: "torment:+".into(), label: "Torment +1".into() }],
-            });
-        }
     }
 
-    fn paragon_page(&self, a: &Account, content: &mut Vec<Node>) {
-        content.push(Node::Heading { text: format!("Paragon points to spend: {}", a.paragon_unspent(&self.settings)) });
-        content.push(Node::Text { text: format!("Every Ascension level gives {} Paragon point(s). Ranks improve what your character already does.", self.settings.paragon_per_level) });
+    fn paragon_tab(&self, a: &Account, content: &mut Vec<Node>) {
+        let s = &self.settings;
+        content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), a.level * s.paragon_per_level) });
+        content.push(Node::Text { text: "Spend them here, or on the Paragon tab of the SKILLS page. Resetting your skills at the Flame gives them back too.".into() });
         for branch in Branch::ALL {
             content.push(Node::Separator);
             content.push(Node::Heading { text: branch.name().into() });
@@ -347,9 +345,83 @@ impl Ascension {
             }
         }
         content.push(Node::Separator);
-        content.push(Node::Row {
-            children: vec![Node::Button { id: "paragon_reset".into(), label: "Take all Paragon ranks back".into() }, Node::Button { id: "show:main".into(), label: "Back to Ascension".into() }],
+        content.push(Node::Row { children: vec![Node::Button { id: "paragon_reset".into(), label: "Take all Paragon ranks back".into() }] });
+    }
+
+    /// Torment as a table: one row per level, clicked to choose it.
+    fn torment_tab(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
+        let s = &self.settings;
+        let (chosen, unlocked) = (a.torment(s), a.unlocked_torment(s));
+        let level = |t: u32| torment::target(s.torment_min_level, t, s.levels_per_torment, s.torment_min_level);
+        let health = |t: u32| torment::enemy_health(level(t)) / torment::enemy_health(s.torment_min_level);
+        let weapons = |t: u32| torment::weapon_scaling(t, s.levels_per_torment, s.torment_min_level, s.torment_kill_time);
+        let legendary = |t: u32| (torment::loot(t, 0, s.torment_min_level, s.levels_per_torment).2[4] - 1.0) * 100.0;
+        content.push(Node::Heading { text: if chosen == 0 { "Torment off".into() } else { format!("Torment {chosen}") } });
+        content.push(Node::Text {
+            text: if chosen == 0 {
+                "Enemies, loot and XP as the game made them.".into()
+            } else {
+                format!(
+                    "Hostile enemies around you are at least level {:.0} with {:.1} times the health and hit harder. Your weapons deal {:.1} times the damage. More rare, epic and legendary loot, {:.0} % more Ascension XP.",
+                    level(chosen),
+                    health(chosen),
+                    weapons(chosen),
+                    s.torment_xp_bonus * chosen as f64 * 100.0
+                )
+            },
         });
+        let effective = self.effective_torment(world, player);
+        if effective > chosen {
+            content.push(Node::Text { text: format!("A player near you is at Torment {effective}: the enemies around you and your weapons follow it.") });
+        }
+        content.push(Node::Text {
+            text: if unlocked < s.max_torment {
+                format!("Click a level to choose it. Torment {} opens at Ascension {}.", unlocked + 1, (unlocked + 1) * s.levels_per_torment_unlock)
+            } else {
+                "Click a level to choose it.".into()
+            },
+        });
+        let mut rows = vec!["\tEnemies\tEnemy health\tYour weapons\tLegendary loot\tXP".to_string()];
+        for t in 0..=s.max_torment {
+            let mark = if t == chosen { "* " } else { "" };
+            rows.push(match t {
+                0 => format!("{mark}Off\tas made\tx1.0\tx1.0\t+0 %\t+0 %"),
+                t if t > unlocked => format!("Torment {t}\topens at Ascension {}", t * s.levels_per_torment_unlock),
+                t => format!(
+                    "{mark}Torment {t}\tlevel {:.0}+\tx{:.1}\tx{:.1}\t+{:.0} %\t+{:.0} %",
+                    level(t),
+                    health(t),
+                    weapons(t),
+                    legendary(t),
+                    s.torment_xp_bonus * t as f64 * 100.0
+                ),
+            });
+        }
+        content.push(Node::List { id: "torment".into(), entries: rows });
+    }
+
+    /// The Torment a player's surroundings are at: the highest of the players within the
+    /// Torment radius (enemies follow it, so weapons do too).
+    fn effective_torment(&self, world: &World, player: u32) -> u32 {
+        let at = world.position(player);
+        self.players
+            .values()
+            .filter(|&&p| {
+                p == player
+                    || match (at, world.position(p)) {
+                        (Some(a), Some(b)) => ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() <= self.settings.torment_radius,
+                        _ => false,
+                    }
+            })
+            .filter_map(|&p| Some(self.accounts.get(&world.player_account(p)?)?.torment(&self.settings)))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// How much more damage the player's weapons deal at their surroundings' Torment.
+    fn weapons(&self, world: &World, player: u32) -> f64 {
+        let s = &self.settings;
+        torment::weapon_scaling(self.effective_torment(world, player), s.levels_per_torment, s.torment_min_level, s.torment_kill_time)
     }
 
     /// The Paragon skills as a skill tree for the game's SKILLS page: a start node in the
@@ -415,19 +487,38 @@ impl Ascension {
         }
     }
 
+    /// The player reset their skills at the Flame: their Paragon ranks come back as well.
+    fn flame_reset(&mut self, events: &Events, player: u32) {
+        let now = std::time::Instant::now();
+        if self.flame_resets.get(&player).is_some_and(|at| now.duration_since(*at).as_secs() < FLAME_RESET_SECONDS) {
+            return;
+        }
+        self.flame_resets.insert(player, now);
+        let world = events.world();
+        let Some(account) = world.player_account(player) else { return };
+        let Some(a) = self.accounts.get_mut(&account).filter(|a| a.paragon_spent() > 0) else { return };
+        a.reset_paragon();
+        log!("ascension: player {player} reset their skills at the Flame, Paragon ranks taken back");
+        self.dirty = true;
+        let weapons = self.weapons(&world, player);
+        self.sync(&world, player, account, weapons);
+        if let Some(client) = self.client_of(player) {
+            events.send(client, &ToClient::Notify { owner: ID.into(), text: "Your Paragon points came back with your skills.".into() }.to_message());
+            // the tree and the open window show the ranks again
+            self.trees_sent.retain(|&c| c != client);
+            if let Some(&tab) = self.open.get(&client) {
+                events.send(client, &self.window(&world, client, tab).to_message());
+            }
+        }
+    }
+
     fn refresh(&self, host: &mut Host) {
-        for (&client, &page) in &self.open {
-            let window = self.window(&host.world(), client, page);
+        for (&client, &tab) in &self.open {
+            let window = self.window(&host.world(), client, tab);
             host.send(client, &window.to_message());
         }
     }
 
-    /// Shows `page` to a client and closes the other window there.
-    fn show(&mut self, host: &mut Host, client: u64, page: Page) {
-        let other = if page == Page::Ascension { Page::Paragon } else { Page::Ascension };
-        host.send(client, &ToClient::Close { owner: ID.into(), id: other.id().into() }.to_message());
-        self.open.insert(client, page);
-    }
 }
 
 impl Mod for Ascension {
@@ -440,10 +531,18 @@ impl Mod for Ascension {
     }
 
     fn game_events(&self) -> Vec<&'static str> {
-        vec!["XPGainedEvent"]
+        vec!["XPGainedEvent", "UnlearnSkillEvent"]
     }
 
     fn on_game_event(&mut self, events: &Events, event: &GameEvent) {
+        if event.name == "UnlearnSkillEvent" {
+            // playerEntityId +8 (reflection): a skill reset at the Flame unlearns the nodes
+            // one by one; the first of them takes the Paragon ranks back too
+            if let Some(player) = event.u32_at(8) {
+                self.flame_reset(events, player);
+            }
+            return;
+        }
         let Some(Known::XpGained { player, amount }) = event.known() else { return };
         let world = events.world();
         match (world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)) {
@@ -504,7 +603,8 @@ impl Mod for Ascension {
             self.open.remove(&client);
             return;
         }
-        let mut page = if window == Page::Paragon.id() { Page::Paragon } else { Page::Ascension };
+        // the Paragon tree on the SKILLS page sends from its own id and keeps the window's tab
+        let mut tab = self.open.get(&client).copied().unwrap_or(Tab::Attributes);
         let world = host.world();
         let player = world.player_of(client);
         if let Some(p) = player {
@@ -513,18 +613,15 @@ impl Mod for Ascension {
         let account = player.and_then(|p| world.player_account(p));
         drop(world);
         match (node.as_str(), &event, account) {
-            ("open", Event::Menu, _) => {
-                page = Page::Ascension;
-                self.show(host, client, page);
-            }
-            ("show:paragon" | "show:main", Event::Click { .. }, _) => {
-                page = if node == "show:paragon" { Page::Paragon } else { Page::Ascension };
-                self.show(host, client, page);
-            }
-            ("torment:-" | "torment:+", Event::Click { .. }, Some(account)) => {
+            ("open", Event::Menu, _) => {}
+            ("tabs", Event::Click { index: Some(i) }, _) => tab = Tab::ALL.get(*i as usize).copied().unwrap_or(tab),
+            // row 0 is the table's header, row 1 Torment 0
+            ("torment", Event::Click { index: Some(row) }, Some(account)) => {
+                let Some(want) = row.checked_sub(1) else { return };
                 let a = self.accounts.entry(account).or_default();
-                let now = a.torment(&self.settings);
-                let want = if node == "torment:+" { now + 1 } else { now.saturating_sub(1) };
+                if want > a.unlocked_torment(&self.settings) {
+                    return;
+                }
                 let chosen = a.choose_torment(want, &self.settings);
                 log!("ascension: player {:?} chose Torment {chosen}", player);
                 self.dirty = true;
@@ -557,7 +654,8 @@ impl Mod for Ascension {
             _ => return,
         }
         if let (Some(p), Some(account)) = (player, account) {
-            if self.sync(&host.world(), p, account) {
+            let weapons = self.weapons(&host.world(), p);
+            if self.sync(&host.world(), p, account, weapons) {
                 self.save();
             }
         }
@@ -565,7 +663,8 @@ impl Mod for Ascension {
         if window == TREE {
             return;
         }
-        let window = self.window(&host.world(), client, page);
+        self.open.insert(client, tab);
+        let window = self.window(&host.world(), client, tab);
         host.send(client, &window.to_message());
     }
 
@@ -581,7 +680,8 @@ impl Mod for Ascension {
                 self.trees_sent.retain(|&c| c != client);
             }
             if let Some(account) = world.player_account(player) {
-                wrote |= self.sync(&world, player, account);
+                let weapons = self.weapons(&world, player);
+                wrote |= self.sync(&world, player, account, weapons);
             }
         }
         let players: Vec<u32> = self.players.values().copied().collect();

@@ -1,30 +1,34 @@
 ascension - the game past the level cap (shroudlink mod)
 =========================================================
 Level 50 is no longer the end. XP you earn at the level cap fills Ascension levels,
-without end. Every Ascension level gives you:
+without end. Every Ascension level gives you a Paragon point for the Paragon skill tree,
+in four branches:
 
-  - an attribute point for Constitution, Spirit, Endurance, Strength, Dexterity or
-    Intelligence, on top of what your skills and gear give;
-  - a Paragon point for the Paragon skill tree, in four branches:
-      Explorer  longer glides, more updrafts, softer falls (up to none at all), more
-                time in the Shroud, faster swimming and more breath
-      Survivor  mining, fishing, rest, comfort, reviving friends, better loot
-      Defender  health, armour, regeneration, parrying, healing
-      Fighter   weapon masteries, critical hits, cheaper spells, and an army of the
-                dead: more skeletons that stay until slain and fight above your level;
-  - the next Torment level.
+  Explorer  longer glides, more updrafts, softer falls (up to none at all), more time in
+            the Shroud, faster swimming and more breath
+  Survivor  mining, fishing, rest, comfort, reviving friends, better loot
+  Defender  health, armour, regeneration, parrying, healing
+  Fighter   weapon masteries, critical hits, cheaper spells, and an army of the dead:
+            more skeletons that stay until slain and fight above your level
 
-Torment is the difficulty you pick, up to your Ascension level. From Torment 1 the hostile
-enemies around you are at least level 50, and stronger with every level; loot gets a higher
-item level and better rarity (better drops, not more of them), and you earn Ascension XP
-faster. Torment 0 is the game as it
-is, and you can go back to it at any time.
+Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
+Dexterity or Intelligence) and open the next Torment level. At Ascension 100 you can fill
+about half the Paragon tree and reach Torment 20; past that the levels keep coming.
+
+Torment is the difficulty you pick. From Torment 1 the hostile enemies around you are at
+least level 50, and stronger with every level: Torment 20 enemies have ten times the
+health and hit twice as hard. Your weapons grow with them (three and a half times the
+damage at Torment 20), so kills take longer but stay possible, and your Paragon skills
+make up the rest. Loot gets better rarity (better drops, not more of them), and you earn
+Ascension XP faster. Torment 0 is the game as it is; pick any level you have opened, at
+any time, in the Torment tab.
 
 Where to find it (press K for the MODS page):
-  MODS > Ascension   your Ascension level, attribute points, Torment, the Paragon skills
+  MODS > Ascension   tabs for attribute points, the Paragon skills and Torment
   Paragon tab        next to MODS: the Paragon skills as a tree on the game's SKILLS page
 
-Points can be taken back for free. Progress belongs to your Steam account and is kept by
+Points can be taken back for free in MODS > Ascension, and resetting your skills at the
+Flame gives your Paragon points back too. Progress belongs to your Steam account and is kept by
 the server in shroudlink_ascension.json (in singleplayer: next to the game). Back that file
 up together with your savegame.
 

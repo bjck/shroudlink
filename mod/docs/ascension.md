@@ -14,9 +14,9 @@ The game ends at level 50. Ascension makes it endless, in three parts that feed 
 
 | Part | What it is | Where |
 |---|---|---|
-| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives attribute points, Paragon points and the next Torment level. | MODS > Ascension |
+| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point; every 5th an attribute point and the next Torment level, so Ascension 100 reaches Torment 20 and about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon, Torment) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
-| **Paragon** | A skill tree past the game's own: 41 skills in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
+| **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back, in MODS > Ascension and with a skill reset at the Flame (`UnlearnSkillEvent`). | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 | **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
 
 The loop: play at the cap → Ascension levels → points make the character stronger and the
@@ -33,14 +33,33 @@ the game). Without the addon, or with one older than this branch, nothing is cou
 | Key | Default | Meaning |
 |---|---|---|
 | `xp_multiplier` | 1.0 | Ascension XP per game XP |
-| `points_per_level` | 1 | attribute points per Ascension level |
+| `points_per_level` | 1 | attribute points every `levels_per_attribute_point` levels |
+| `levels_per_attribute_point` | 5 | Ascension levels per attribute point (20 at Ascension 100) |
 | `paragon_per_level` | 1 | Paragon points per Ascension level |
 | `max_points_per_attribute` | 100 | attribute points one attribute can take |
 | `max_torment` | 20 | highest Torment level |
+| `levels_per_torment_unlock` | 5 | Ascension levels per Torment level opened (Torment 20 at Ascension 100) |
 | `levels_per_torment` | 3 | enemy levels added per Torment level above 1 |
 | `torment_min_level` | 50 | the level hostile enemies have at least from Torment 1 |
 | `torment_xp_bonus` | 0.1 | extra Ascension XP per Torment level (+10 %) |
 | `torment_radius` | 80 | metres around a player in which enemies are raised |
+| `torment_kill_time` | 0.1 | how much longer a kill takes per Torment level above 1 once weapons scale (below) |
+
+An account that has more points spent than the settings give (settings changed, a skill's
+maximum went down) gets them back for free when the file loads.
+
+### Balance around Ascension 100
+
+The full game, level 1 to 50, is 447 100 XP; Ascension 100 is 1.76 million, about four
+playthroughs. There a player has 100 Paragon points (about half the tree), 20 attribute
+points and Torment 20. Ranks are few and large (5 ranks of +10 % rather than 25 of +2 %).
+
+Torment 20 enemies are level 107: `enemy_health` gives them 10.0 times the health of level
+50, and their weapon damage (10 + 1.5 L) doubles. Gear stops at item level 55, so the
+player's `DamageMod_Multiplier` follows the enemies (`torment::weapon_scaling`): health
+ratio / (1 + `torment_kill_time` x (T - 1)), x3.46 at Torment 20, where a kill then takes
+2.9 times as long before Paragon damage. The factor follows the highest Torment among the
+players within `torment_radius`, as the enemies do.
 
 Files written before Torment had its name (`max_depth`, `levels_per_depth`,
 `depth_xp_bonus`, `depth_radius`, an account's `depth`) still load.
