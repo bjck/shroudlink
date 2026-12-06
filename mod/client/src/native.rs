@@ -22,21 +22,25 @@ use retour::GenericDetour;
 const SIG_UI_DISPATCH: &str = "4C 8B DC 55 49 8D AB E8 FD FF FF 48 81 EC 10 03 00 00";
 const SIG_OPEN_ROW: &str = "40 53 48 83 EC 30 0F 29 74 24 20 48 8B D9 0F 28 F2 E8 ?? ?? ?? ?? 48 8B 4B 08 48 8D 54 24 40 45 33 C0 F3 0F 11 74 24 40";
 const SIG_BACKGROUND: &str = "48 8B C4 55 41 56 48 8D A8 B8 FE FF FF";
-const SIG_SLOT_DESC_INIT: &str = "48 83 EC 28 0F 10 05 ?? ?? ?? ?? 48 C7 41 18 FF FF FF FF";
+/// `FUN_7ff7b5e35ca0(desc)`: a slot descriptor with its defaults. Build 27093864 added a byte
+/// at +0x18, so every field after +0x10 moved by 8 (the slot size from +0x6c to `SLOT_DESC_SIZE`).
+const SIG_SLOT_DESC_INIT: &str = "48 83 EC 28 0F 10 05 ?? ?? ?? ?? 48 C7 41 20 FF FF FF FF";
+/// Slot descriptor: edge length of the slot in UI units (f32; +0x6c before build 27093864).
+const SLOT_DESC_SIZE: usize = 0x74;
 /// `FUN_7ff6230ff3d0(&text, locaId)`: localised text of a loca tag id.
 /// `FUN_7ff623150780(panel, index, ...)`: an inventory panel of the chest screen (title, then
 /// the slot grid); index 0 is the backpack.
-const SIG_PANEL_HEADER: &str = "40 55 41 54 48 8D AC 24 68 D9 FF FF";
+const SIG_PANEL_HEADER: &str = "40 55 41 54 48 8D AC 24 58 D9 FF FF";
 /// `FUN_7ff6231f9000(panel, inventory, state)`: the slot grid of an inventory panel; the
 /// backpack panel (`FUN_7ff623150780`) calls it right after its title, in a column layout.
-const SIG_SLOT_GRID: &str = "48 89 74 24 18 55 57 41 56 48 8D AC 24 20 FF FF FF";
+const SIG_SLOT_GRID: &str = "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D AC 24 00 FF FF FF";
 const SIG_LOCA_TEXT: &str = "48 89 5C 24 10 48 89 74 24 18 55 57 41 55 41 56 41 57 48 8D AC 24 F0 F8 FF FF";
 /// `FUN_7ff62348a870(itemId, registry)`: the item's `ItemInfo` resource.
 const SIG_ITEM_INFO: &str = "89 4C 24 08 48 83 EC 28 85 C9 74 ?? 48 8D 4A 38 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 85 C0 74 ??";
 /// `ItemInfo.name` (a 16 byte loca tag, see the reflection data).
 const ITEM_INFO_NAME: usize = 0x48;
-/// Item registry in the game state (`doItemSlot` reads it there).
-const STATE_ITEM_REGISTRY: usize = 0x4667b8;
+/// Item registry in the game state (`doItemSlot` reads it there; 0x4667b8 before build 27093864).
+const STATE_ITEM_REGISTRY: usize = 0x469dc8;
 /// `FUN_7ff623315950(&render, desc, state, drag)`: turns a slot descriptor into render parameters.
 const SIG_SLOT_RENDER: &str = "48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 57 41 54 41 55 41 56 41 57 48 81 EC B0 00 00 00 0F 29 70 C8";
 /// Render parameters: icon tint (ARGB colour + f32) and its "active" flag; the game uses a
@@ -48,15 +52,15 @@ const DIMMED_TINT: u64 = 0x3f80_0000_4c50_5050;
 /// Rim around locked slots: width in UI units and panel style (10: gold rim).
 const LOCK_RIM: f32 = 3.0;
 const LOCK_RIM_STYLE: u32 = 10;
-const SIG_ITEM_SLOT: &str = "48 8B C4 4C 89 40 18 48 89 48 08 55 53 56 57 41 55";
+const SIG_ITEM_SLOT: &str = "48 8B C4 4C 89 40 18 48 89 48 08 55 53 57 41 55 41 56 41 57";
 /// `FUN_7ff623320400(menuId, &list)`: fills the tab entries of a menu and returns the
 /// address of its selected-tab field, which the tab row writes on a click. In a running
 /// game that is the player menu's page field (`PLAYER_PAGE_OFFSET`), whatever the id.
 /// `FUN_7ff6231e7700(menu, mode)`: the player menu (tab row, header, current page).
 const SIG_PLAYER_MENU: &str = "89 54 24 10 88 4C 24 08 55 53 56 57";
-/// Page index the player menu dispatches on (game state + 0x31e88 since build 26320373,
-/// 0x31e70 before; 0 social .. 6 skills).
-const PLAYER_PAGE_OFFSET: usize = 0x31e88;
+/// Page index the player menu dispatches on (game state + 0x323f0 since build 27093864,
+/// 0x31e88 since 26320373, 0x31e70 before; 0 social .. 6 skills).
+const PLAYER_PAGE_OFFSET: usize = 0x323f0;
 /// A page index without a page: the player menu then draws only its frame.
 const NO_PAGE: u64 = 7;
 const SIG_TAB_LIST: &str = "48 8B C4 48 89 58 08 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1";
@@ -85,15 +89,16 @@ const SIG_TIP_STATE_INIT: &str = "48 8B 05 ?? ?? ?? ?? 33 D2 48 89 41 08";
 const SIG_TIP_INIT: &str = "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 48 8B 05 ?? ?? ?? ??";
 /// `FUN_7ff623212e00(tooltip, rect)`: draws it next to the slot's rectangle.
 const SIG_TIP_DRAW: &str = "4C 8B DC 49 89 5B 10 57 48 81 EC 00 01 00 00";
-const SIG_QR_POPUP: &str = "4C 8B DC 55 57 49 8D AB 38 F8 FF FF";
+const SIG_QR_POPUP: &str = "4C 8B DC 55 57 49 8D AB C8 F7 FF FF";
 
-/// Text style used by `doSimpleTextTabs`. The text styles moved by 0x1b0 in build 26320373
-/// (0x11b94 before); a stale offset hands the game a float where a font name is: crash.
-pub const STYLE_TAB_TEXT: usize = 0x11d44;
-/// Label style of the player menu tabs (0x11b3c before build 26320373).
-pub const STYLE_TOP_TAB: usize = 0x11cec;
-/// Title style of the QR popup (0x10a0c before build 26320373).
-pub const STYLE_TITLE: usize = 0x10bbc;
+/// Text style used by `doSimpleTextTabs`. The text styles moved by 0x628 in build 27093864
+/// (0x11d44 before) and by 0x1b0 in 26320373; a stale offset hands the game a float where a
+/// font name is: crash.
+pub const STYLE_TAB_TEXT: usize = 0x1236c;
+/// Label style of the player menu tabs (0x11cec before build 27093864).
+pub const STYLE_TOP_TAB: usize = 0x12314;
+/// Title style of the QR popup (0x10bbc before build 27093864).
+pub const STYLE_TITLE: usize = 0x111e4;
 /// Layer kinds (z-order): the HUD passes 5, the chest screen 6, popups above menus 0x1d.
 pub const LAYER_HUD: u32 = 5;
 pub const LAYER_POPUP: u32 = 0x1d;
@@ -149,9 +154,11 @@ const PLAYER_MENU_TABS: usize = 7;
 static PLAYER_ROW_LEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const TAB_ENTRY_SIZE: usize = 0x40;
 /// Tab entry fields (built by the tab list function): input action of the key label
-/// (0x8b: none), label text (pointer, length, string id; the id doubles as frame key),
+/// (`TAB_NO_ACTION`: none), label text (pointer, length, string id; the id doubles as frame key),
 /// active, and the two notice marks (e.g. CRAFTING's "!").
 const TAB_ACTION: usize = 0x01;
+/// The input action of a tab without a key label (0x8b before build 27093864, which added an action).
+const TAB_NO_ACTION: u8 = 0x8c;
 const TAB_LABEL: usize = 0x18;
 const TAB_LABEL_LEN: usize = 0x20;
 const TAB_KEY: usize = 0x28;
@@ -221,11 +228,12 @@ struct ItemTips {
     draw: TipDrawFn,
 }
 
-const TIP_STATE_SIZE: usize = 0xbc8;
+/// 0xbc8 before build 27093864 (the slot rectangle at 0xb58).
+const TIP_STATE_SIZE: usize = 0xcc8;
 /// Where the tooltip of this frame opens at the earliest (f32 bits; 0: at its slot).
 static TIP_BESIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const TIP_SLOT: usize = 0x50;
-const TIP_RECT: usize = 0xb58;
+const TIP_RECT: usize = 0xc58;
 const TIP_COMPARE: usize = 0x248;
 
 unsafe impl Send for Api {}
@@ -382,7 +390,7 @@ impl Api {
         let mut highlight = 0u8;
         *(desc.ptr() as *mut *const u64) = slot.as_ptr();
         *(desc.ptr().add(0x10) as *mut *mut u8) = &mut highlight;
-        *(desc.ptr().add(0x6c) as *mut f32) = size;
+        *(desc.ptr().add(SLOT_DESC_SIZE) as *mut f32) = size;
         let mut compare = Obj::<0x500>::new();
         let mut out = Obj::<0x40>::new();
         // with a screen state the slot records the hovered item for its tooltip
@@ -468,7 +476,8 @@ impl Api {
         let colour = tip.ptr().add(0xcc) as *mut u32;
         *colour = *colour & 0x00ff_ffff | 0xe500_0000;
         *(tip.ptr().add(0xdc) as *mut f32) = 250.0;
-        *(tip.ptr().add(0x168) as *mut usize) = self.local_player().unwrap_or(0);
+        // the wearer to compare against (+0x168 before build 27093864)
+        *(tip.ptr().add(0x178) as *mut usize) = self.local_player().unwrap_or(0);
         (t.draw)(tip.ptr(), &rect);
     }
 
@@ -542,7 +551,7 @@ unsafe extern "system" fn key_resolve_hook(out: *mut u8, input: usize, action: u
 /// drawn by the game's tab widget right after it, so it looks like every other tab.
 unsafe fn draw_native_mods_tab(api: &Api) {
     let mut entry = *TAB_TEMPLATE.lock().unwrap();
-    if entry[TAB_ACTION] == 0x8b {
+    if entry[TAB_ACTION] == TAB_NO_ACTION {
         return;
     }
     *(entry.as_mut_ptr().add(TAB_LABEL) as *mut *const u8) = MODS_TAB_LABEL.as_ptr();
@@ -831,7 +840,7 @@ unsafe extern "system" fn item_slot_hook(out: *mut u8, desc: *mut u8, compare: *
     SLOT_TINT.store(if dim { DIMMED_TINT } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     let r = if mark == Some(shroudlink::ui::MarkStyle::Rim) {
         // rim: the slot sits in a gold-rimmed frame of its own size, shrunk by the rim
-        let size_ptr = desc.add(0x6c) as *mut f32;
+        let size_ptr = desc.add(SLOT_DESC_SIZE) as *mut f32;
         let size = *size_ptr;
         let mut rim = Frame::new();
         api.open_column(&mut rim, &UiStr::keyed("shroudlinkLockRim", rim_key), 0.0);
