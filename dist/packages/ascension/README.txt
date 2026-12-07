@@ -11,15 +11,15 @@ in four branches:
             that would kill you leaves you at 30 % health, once every few minutes
   Fighter   weapon masteries, critical hits, cheaper spells, and an army of the dead:
             more skeletons that stay until slain and fight above your level (they go
-            back to their graves when you sleep in a bed, leave them far behind, or
-            press "Send your servants away" on the Paragon tab of the Ascension window)
+            back to their graves when you lie in a bed, leave them far behind, or
+            press "Send your servants away" in MODS > Ascension, Paragon)
 
 Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
 Dexterity or Intelligence). At Ascension 100 you can fill about half the Paragon tree;
 past that the levels keep coming. The enemies stay as the game makes them.
 
 Where to find it (press K for the MODS page):
-  MODS > Ascension   tabs for attribute points and the Paragon skills
+  MODS > Ascension   attribute points, and your Paragon points to spend
   Paragon tab (P)    next to MODS: the Paragon skills as a tree on the game's SKILLS page
                      (another key: "paragon": "X" in shroudlink_keys.json next to the game)
 

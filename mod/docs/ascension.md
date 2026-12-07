@@ -70,8 +70,9 @@ fewer points per level (`paragon_per_level`), not a difficulty system.
   the rule decides, see `docs/research/locomotion.md`).
 - **The Paragon tree** is the generic `ToClient::SkillTree` + `ToClient::Tab`: the addon
   shows any mod's tree on the game's SKILLS page under the mod's tab, and an invested node
-  comes back as a `ui_event` click (`client/src/skilltree.rs`). If its hooks are missing
-  after a game update, the list in the Ascension window still works.
+  comes back as a `ui_event` click (`client/src/skilltree.rs`). It is the only place to
+  spend Paragon points (the user's choice, 2026-12-07: the list in the Ascension window
+  went), so its hooks must survive a game update.
 - **Loot** follows the highest Treasure hunter rank online through `World::set_loot_boost`
   (core feature `loot`).
 

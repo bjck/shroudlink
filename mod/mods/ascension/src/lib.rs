@@ -5,8 +5,8 @@
 //! - **Paragon** (`progress.rs` `SKILLS`): a skill tree past the game's own, in four
 //!   branches (Explorer, Survivor, Defender, Fighter) of skills that improve what the
 //!   character already does; a few reach past attribute slots: falls (`fall.rs`), the
-//!   player's summons (`summons.rs`) and loot (Treasure hunter). Shown on the game's SKILLS page under its own Paragon tab, and as a list in the
-//!   Ascension window where the tree is not available.
+//!   player's summons (`summons.rs`) and loot (Treasure hunter). Shown on the game's SKILLS page under its own
+//!   Paragon tab; the Ascension window only counts the points.
 //!
 //! Torment, a difficulty picked with Ascension, lives on the branch `feature/torment`: enemy
 //! levels in a world players share are corner cases all the way down.
@@ -379,27 +379,11 @@ impl Ascension {
     fn paragon_tab(&self, a: &Account, content: &mut Vec<Node>) {
         let s = &self.settings;
         content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), a.level * s.paragon_per_level) });
-        content.push(Node::Text { text: "Spend them here, or on the Paragon tab of the SKILLS page. The Paragon tile of a Flame altar takes ranks back for Runes.".into() });
+        content.push(Node::Text { text: "Spend them in the Paragon tree: the Paragon tab of the SKILLS page (P). The Paragon tile of a Flame altar takes ranks back for Runes.".into() });
         if a.summons().0 {
-            content.push(Node::Row { children: vec![Node::Button { id: "dismiss".into(), label: "Send your servants away".into() }] });
-            content.push(Node::Text { text: "Undying servants also leave while you sleep in a bed, and when you leave them far behind.".into() });
-        }
-        for branch in Branch::ALL {
             content.push(Node::Separator);
-            content.push(Node::Heading { text: branch.name().into() });
-            for (i, skill) in SKILLS.iter().enumerate().filter(|(_, s)| s.branch == branch) {
-                content.push(Node::Row {
-                    children: vec![
-                        Node::Button { id: format!("learn:{}", skill.key), label: "+1".into() },
-                        Node::Text { text: format!("{}  {}/{}{}", skill.name, a.paragon[i], skill.max_rank, if skill.verified { "" } else { "  (experimental)" }) },
-                    ],
-                });
-                // the game's font has no filled box glyph: the ranks as text
-                let after = skill.requires.and_then(|k| SKILLS.iter().find(|s| s.key == k)).map_or(String::new(), |p| format!(", after a rank of {}", p.name));
-                let cost = if skill.cost == 1 { String::new() } else { format!(", {} points a rank", skill.cost) };
-                let per_rank = if skill.max_rank == 1 || skill.effect.contains("per rank") { "" } else { " per rank" };
-                content.push(Node::Text { text: format!("{}{per_rank}{cost}{after}", skill.effect) });
-            }
+            content.push(Node::Row { children: vec![Node::Button { id: "dismiss".into(), label: "Send your servants away".into() }] });
+            content.push(Node::Text { text: "Undying servants also leave while you lie in a bed, and when you leave them far behind.".into() });
         }
     }
 
@@ -596,8 +580,6 @@ impl Mod for Ascension {
                 let a = self.accounts.entry(account).or_default();
                 let done = if let Some(i) = id.strip_prefix("add:").and_then(|k| STATS.iter().position(|s| s.0 == k)) {
                     a.spend(i, &self.settings)
-                } else if let Some(i) = id.strip_prefix("learn:").and_then(|k| SKILLS.iter().position(|s| s.key == k)) {
-                    a.learn(i, &self.settings)
                 } else if let Some(i) = SKILLS.iter().position(|s| s.key == id).filter(|_| window == TREE) {
                     // invested in a node of the Paragon tree
                     a.learn(i, &self.settings)
