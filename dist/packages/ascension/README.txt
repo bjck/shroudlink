@@ -13,19 +13,11 @@ in four branches:
             more skeletons that stay until slain and fight above your level
 
 Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
-Dexterity or Intelligence) and open the next Torment level. At Ascension 100 you can fill
-about half the Paragon tree and reach Torment 20; past that the levels keep coming.
-
-Torment is the difficulty you pick. From Torment 1 the hostile enemies around you are at
-least level 50, and stronger with every level: Torment 20 enemies have ten times the
-health and hit twice as hard. Your weapons grow with them (three and a half times the
-damage at Torment 20), so kills take longer but stay possible, and your Paragon skills
-make up the rest. Loot gets better rarity (better drops, not more of them), and you earn
-Ascension XP faster. Torment 0 is the game as it is; pick any level you have opened, at
-any time, in the Torment tab.
+Dexterity or Intelligence). At Ascension 100 you can fill about half the Paragon tree;
+past that the levels keep coming. The enemies stay as the game makes them.
 
 Where to find it (press K for the MODS page):
-  MODS > Ascension   tabs for attribute points, the Paragon skills and Torment
+  MODS > Ascension   tabs for attribute points and the Paragon skills
   Paragon tab (P)    next to MODS: the Paragon skills as a tree on the game's SKILLS page
                      (another key: "paragon": "X" in shroudlink_keys.json next to the game)
 

@@ -2,25 +2,30 @@
 
 Status (2026-12-06, game build 27094742 / client 27093864): built as one mod,
 `mods/ascension` (`shroudlink_mods/ascension.dll`), with a core and addon on the same
-branch. Ascension levels, attribute points, the Paragon tree (stamina, movement speed and
-Updraft boost checked in game) and Torment's enemy levels work; the other Paragon skills and
-Torment's loot are not checked in game yet. Contracts and Breaches are plans (end of this
-file). The research behind it: `docs/research/endgame-stats.md`, `endgame-quests.md`,
+branch. Ascension levels, attribute points and the Paragon tree work (stamina, movement
+speed, Updraft boost, Feather fall, summons, Cheat death and the altar refunds checked in
+game); the other Paragon skills are not checked in game yet.
+
+**Torment** (a difficulty picked with Ascension: enemy levels, weapon scaling, loot) and the
+plans built on it (Contracts, Breaches) were taken out on 2026-12-07 and live on the branch
+`feature/torment`. In a world players share, the enemies around players at different
+Torment levels, the weapon factor that follows them and a server-wide loot boost are
+corner cases all the way down; Enshrouded has no instances to keep them apart. The research
+behind it behind it: `docs/research/endgame-stats.md`, `endgame-quests.md`,
 `endgame-items.md`, `locomotion.md`, `skilltree-ui.md`.
 
 ## What a player gets
 
-The game ends at level 50. Ascension makes it endless, in three parts that feed each other:
+The game ends at level 50. Ascension makes it endless:
 
 | Part | What it is | Where |
 |---|---|---|
-| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point; every 5th an attribute point and the next Torment level, so Ascension 100 reaches Torment 20 and about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon, Torment) |
+| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point, every 5th an attribute point, so Ascension 100 reaches about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
 | **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Taken back at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m) on the **Paragon** tile next to the game's Reskill (`altar.rs`): one rank at a time in the Paragon tree (Modify Skill Tree… opens it in the game's Reskill tree screen; F on a node, as with Reskill) or all at once, for Runes like Reskill, 1 per Paragon point; the Runes come from the backpack first, then from inventories within 80 m, nearest first (the game's Reskill counts the base's storage too). The game's own Reskill raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS, key P (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
-| **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
 
-The loop: play at the cap → Ascension levels → points make the character stronger and the
-next Torment level opens → harder enemies give more XP and better loot.
+The loop: play at the cap → Ascension levels → points make the character stronger, in the
+ways the player chooses.
 
 Progress belongs to the Steam account (the addon reports it), not to a character or a
 world: the save is `shroudlink_ascension.json` next to the server (in singleplayer next to
@@ -37,15 +42,8 @@ the game). Without the addon, or with one older than this branch, nothing is cou
 | `levels_per_attribute_point` | 5 | Ascension levels per attribute point (20 at Ascension 100) |
 | `paragon_per_level` | 1 | Paragon points per Ascension level |
 | `max_points_per_attribute` | 100 | attribute points one attribute can take |
-| `max_torment` | 20 | highest Torment level |
-| `levels_per_torment_unlock` | 5 | Ascension levels per Torment level opened (Torment 20 at Ascension 100) |
-| `levels_per_torment` | 3 | enemy levels added per Torment level above 1 |
-| `torment_min_level` | 50 | the level hostile enemies have at least from Torment 1 |
-| `torment_xp_bonus` | 0.1 | extra Ascension XP per Torment level (+10 %) |
-| `torment_radius` | 80 | metres around a player in which enemies are raised |
 | `refund_item` | 1101501148 | what taking Paragon ranks back costs: Runes, the game's Reskill item (`Material_T1_Token_WeaponUpgrade_Rune01`) |
 | `refund_point_cost` | 1 | items per Paragon point given back, one rank or all of them |
-| `torment_kill_time` | 0.1 | how much longer a kill takes per Torment level above 1 once weapons scale (below) |
 
 An account that has more points spent than the settings give (settings changed, a skill's
 maximum went down) gets them back for free when the file loads.
@@ -53,18 +51,12 @@ maximum went down) gets them back for free when the file loads.
 ### Balance around Ascension 100
 
 The full game, level 1 to 50, is 447 100 XP; Ascension 100 is 1.76 million, about four
-playthroughs. There a player has 100 Paragon points (about half the tree), 20 attribute
-points and Torment 20. Ranks are few and large (5 ranks of +10 % rather than 25 of +2 %).
+playthroughs. There a player has 100 Paragon points (about half the tree) and 20 attribute
+points. Ranks are few and large (5 ranks of +10 % rather than 25 of +2 %).
 
-Torment 20 enemies are level 107: `enemy_health` gives them 10.0 times the health of level
-50, and their weapon damage (10 + 1.5 L) doubles. Gear stops at item level 55, so the
-player's `DamageMod_Multiplier` follows the enemies (`torment::weapon_scaling`): health
-ratio / (1 + `torment_kill_time` x (T - 1)), x3.46 at Torment 20, where a kill then takes
-2.9 times as long before Paragon damage. The factor follows the highest Torment among the
-players within `torment_radius`, as the enemies do.
-
-Files written before Torment had its name (`max_depth`, `levels_per_depth`,
-`depth_xp_bonus`, `depth_radius`, an account's `depth`) still load.
+Without Torment, Paragon is power on top of the game's own endgame: an Ascension 100
+character outclasses level 50 content. If that is too much, the lever is smaller ranks or
+fewer points per level (`paragon_per_level`), not a difficulty system.
 
 ## How it works
 
@@ -80,10 +72,8 @@ Files written before Torment had its name (`max_depth`, `levels_per_depth`,
   shows any mod's tree on the game's SKILLS page under the mod's tab, and an invested node
   comes back as a `ui_event` click (`client/src/skilltree.rs`). If its hooks are missing
   after a game update, the list in the Ascension window still works.
-- **Torment** raises hostile enemies' Level (and Level_Max) once, one player's surroundings
-  per tick; `enemy_scaling` rescales their health, and damage and XP follow Level. With
-  nobody at a Torment level, raised enemies go back to their own level. Loot follows the
-  highest Torment level online through `World::set_loot_boost` (core feature `loot`).
+- **Loot** follows the highest Treasure hunter rank online through `World::set_loot_boost`
+  (core feature `loot`).
 
 ## Paragon skills
 
@@ -149,7 +139,7 @@ hook on the animation speed: see Ideas.
   whose `OwnerRelationship` names the player (or, without one, whose nearest player it is).
   Undying sets `LifeTime.preventDestroy` and moves `endOfLife` 1000 lifetimes ahead; Lord
   of bones raises Level (Level_Max first) to the player's level + 2 per rank, and
-  `EnemyScaling` does the rest as for Torment. Open: whether `preventDestroy` also keeps
+  `EnemyScaling` does the rest as for any enemy. Open: whether `preventDestroy` also keeps
   the spell's pool from replacing the oldest skeleton (more skeletons than
   `MaxSkeletonSpellCount`), and whether owner and pool are stored per entity (logged once).
 - **Cheat death** (`cheat_death.rs`): the game has no "cannot die" flag and no death-save
@@ -162,9 +152,8 @@ hook on the animation speed: see Ideas.
   leaving does not reset it; it is not saved across server restarts. Open: whether the
   blow's own death animation or knock-down still plays.
 - **Loot** (Treasure hunter): the highest rank online multiplies the five rarity weights of
-  `World::set_loot_boost` (common / 1.03 per rank, epic +4 %, legendary +6 %), with or
-  without Torment, whose own rarity grew to rare +10 %, epic +15 %, legendary +25 % per
-  level. The number of drops stays the game's: better, not more.
+  `World::set_loot_boost` (per rank 6 % fewer common, 8 % more epic, 12 % more legendary;
+  `progress::treasure_rarity`). The number of drops stays the game's: better, not more.
 
 ### Slots and their types
 
@@ -250,50 +239,14 @@ What is designed but not built. The research summary first, then the parts still
 | At the cap `player_level` zeroes the XP gain: overflow XP is lost | Ascension counts `XPGainedEvent` amounts itself. It needs no hook to do that. |
 | Skill points are derived (`knowledge + 2 × (level − 1)`), never stored; 212 at the cap, the full tree costs 675 | A post-hook on `skill_points` adds the Ascension bonus. The game's own unlocking and spawn check then accept it. |
 | Primary attributes have `X_Base` (skill nodes) and `X_Flame_Base` (rewritten every tick from the flame level); health/mana/stamina max follow Con/Int/End every tick | The mod adds to `X_Base` (and `*_Max_Adder`). It never writes the Flame or derived slots. |
-| Enemy health and damage are functions of the enemy's **Level** (`enemy_scaling` rescales health when Level changes; weapon base damage = 10 + 1.5 L) | Torment = writing enemy Level (and `Level_Max` above 105). The client shows the new level. |
+| Enemy health and damage are functions of the enemy's **Level** (`enemy_scaling` rescales health when Level changes; weapon base damage = 10 + 1.5 L) | A difficulty would write enemy Level (and `Level_Max` above 105; `feature/torment`). The client shows the new level. Lord of bones writes it for the player's own summons. |
 | Quests are fixed client data driven by knowledge flags; the server drops unknown ids | New journal quests are impossible. Contracts live in the addon's UI, and vanilla quest knowledge is never written. |
 | Quest XP is paid by `grant_quest_rewards` with XP value ids (5 … 3200 XP each), **at most 3 per call** (a 4th crashes the server) | Below the cap, contract XP goes through that function in batches of at most 3. At the cap it goes to the Ascension counter. |
 | Items carry no per-instance stat rolls: level, rarity (= perk slots, 0..4), one gem, durability. Item level is clamped to the item's `itemLevelRange` (loot weapons 1-55) at creation and again by the rebalancer every session; gems go up to 105 | Loot scales by rarity, quantity and gem level natively; item level above 55 needs an EML data patch (phase 3). There are no real affixes. |
-| The loot generator state (`loot_gen_init`) holds level, level offset and five rarity weights before every container or drop roll | A single post-hook gives Torment-based loot. |
+| The loot generator state (`loot_gen_init`) holds level, level offset and five rarity weights before every container or drop roll | A single post-hook gives loot boosts (Treasure hunter). |
 
-### Contracts
-
-- Three contracts per player per day, plus one group contract. They are drawn from
-  templates and scaled to the player's Torment level:
-
-  | Template | Progress from |
-  |---|---|
-  | Kill N enemies (of a faction) in region R | `EntityDiedEvent` + the dead entity's `ExperienceSource.lastHitPlayerId`, `Faction`, `CurrentTransform` |
-  | Kill boss B | dead entity has `Boss` (54 boss templates; their positions come from the knowledge template dump) |
-  | Clear area A (a POI, shroud root, dungeon) | kills within A's radius until no enemy is left near its centre |
-  | Loot K containers in R | `LootInteractionEvent` (guest, host) |
-  | Deal / heal X at Torment ≥ d | `HitEvent` (the meter's reader) |
-
-- Kills count for the killer's group within 50 m. Pets count for their owner.
-- **Rewards.** Ascension XP at the cap, or game XP below it (`grant_quest_rewards`, at most
-  3 XP entries per call, the rest on the next frames). Also a Torment cache, and **embers**:
-  a mod currency for a vendor page that rerolls a cache, buys a gem for the Torment level, or
-  rerolls a contract.
-- **UI.** The contract list is a section of the Ascension page. The active contract shows
-  as a HUD row with progress, and completion triggers a HUD notification. A waypoint to the
-  target is a nice-to-have: writing `PlayerWaypoint` from the server might show up on the
-  client (open test).
-
-### Breaches
-
-- The player starts a Breach at a chosen Torment level from the Ascension page. The mod then picks
-  a dungeon or shroud area with a boss near the player's region and sets a waypoint.
-- Entering the area's radius starts a 15-minute timer, shown on the HUD. Kills inside it
-  fill a progress bar: normal 1, elite 4, boss 25 points, against a target derived from the
-  area's enemy count. At 100 % the area's boss becomes the guardian; when it dies the Breach
-  is done.
-- In time: the next Torment level unlocks for every group member present, there is a Breach chest
-  (cache at Torment + 2, gems), and the time goes on a per-Torment leaderboard. Late: the chest
-  only. Leaving the radius for more than 60 s or wiping: failed, no unlock.
-- **Version 1 uses the area's existing enemies.** Spawning extra waves needs research on
-  the spawner (`EnemySpawnerClient`, `SceneEntitySpawnEntry`). Whether bosses and dungeon
-  enemies respawn, and how fast, is an open question; if they do not, Breaches rotate
-  through areas that do.
+Contracts and Breaches (daily tasks and timed runs, both scaled to a Torment level) left
+with Torment: their design is on `feature/torment`.
 
 ### SDK and core changes
 
@@ -348,7 +301,8 @@ the client's own data too), `pide_rebalance`, `health_max_scaling` and
 
 ### Safety
 
-- Torment 0 must behave exactly like vanilla: no Level writes, no loot changes.
+- Ascension never writes the Level of enemies (only of the player's own summons), and
+  without Treasure hunter ranks the loot is the game's own.
 - Never write vanilla quest knowledge, never raise the player level cap, never pass more
   than 3 XP entries to `grant_quest_rewards`.
 - The phase 3 EML patch follows the production rules in `AGENTS.md`: built for one game

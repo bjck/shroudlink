@@ -5,7 +5,7 @@
 //! is a `PlayerAlly` (faction 11) with a `LifeTime` (60 s for the spell's skeleton, then
 //! `endOfLife`), a `SpawnLimit` pool (Skeleton 1, the gems 2 to 4; Totem 0 and the spell
 //! zones are not servants) and `EnemyScaling`, so its Level drives its health and damage as
-//! an enemy's does (`torment.rs`). Its master is `OwnerRelationship.ownerEntityId`; one
+//! an enemy's does (the game's `enemy_scaling`). Its master is `OwnerRelationship.ownerEntityId`; one
 //! without an owner belongs to the nearest player. Survivors are `PlayerAlly` too but have
 //! no `LifeTime`.
 

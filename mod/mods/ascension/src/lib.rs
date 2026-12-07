@@ -1,15 +1,15 @@
-//! Ascension, the game past the level cap (mod/docs/ascension.md), in three parts:
+//! Ascension, the game past the level cap (mod/docs/ascension.md), in two parts:
 //!
-//! - **Ascension levels**: XP past the cap fills them without end. Each gives an attribute
-//!   point for one of the six primary attributes and a Paragon point, and unlocks the next
-//!   Torment level.
+//! - **Ascension levels**: XP past the cap fills them without end. Each gives a Paragon
+//!   point, and every few levels an attribute point for one of the six primary attributes.
 //! - **Paragon** (`progress.rs` `SKILLS`): a skill tree past the game's own, in four
 //!   branches (Explorer, Survivor, Defender, Fighter) of skills that improve what the
 //!   character already does; a few reach past attribute slots: falls (`fall.rs`), the
 //!   player's summons (`summons.rs`) and loot (Treasure hunter). Shown on the game's SKILLS page under its own Paragon tab, and as a list in the
 //!   Ascension window where the tree is not available.
-//! - **Torment** (`torment.rs`): the difficulty a player picks up to their Ascension level.
-//!   Enemies around them get stronger, loot and Ascension XP better.
+//!
+//! Torment, a difficulty picked with Ascension, lives on the branch `feature/torment`: enemy
+//! levels in a world players share are corner cases all the way down.
 //!
 //! - XP: the game discards XP at the cap (`player_level` zeroes the gain) but still sends
 //!   `XPGainedEvent`; XP of a player whose Level is at Level_Max counts here.
@@ -28,7 +28,6 @@ mod cheat_death;
 mod fall;
 mod progress;
 mod summons;
-mod torment;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -36,7 +35,6 @@ use std::path::Path;
 use cheat_death::CheatDeath;
 use fall::Fall;
 use summons::Summons;
-use torment::Torment;
 use progress::{ascension_required, Account, Branch, Settings, SKILLS, STATS};
 use shroudlink_sdk::ui::{Event, MenuEntry, Node, ToClient, TreeLink, TreeNode, UiEvent, Window};
 use shroudlink_sdk::{attr, export_mod, json, log, Events, GameEvent, Host, Known, Mod, Value, World};
@@ -55,7 +53,7 @@ const PARAGON_TINT: u32 = 0xffff_3080;
 const FILE: &str = "shroudlink_ascension.json";
 /// ticks (about seconds) between saves of new XP
 const SAVE_EVERY: u32 = 30;
-/// ticks between checks for raised enemies and summons that are gone
+/// ticks between checks for summons that are gone
 const FORGET_EVERY: u32 = 30;
 /// ticks between looks for new summons (a world scan per player with summon ranks)
 const SUMMONS_EVERY: u32 = 2;
@@ -66,17 +64,15 @@ const SUMMONS_EVERY: u32 = 2;
 enum Tab {
     Attributes,
     Paragon,
-    Torment,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Attributes, Tab::Paragon, Tab::Torment];
+    const ALL: [Tab; 2] = [Tab::Attributes, Tab::Paragon];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Attributes => "Attributes",
             Tab::Paragon => "Paragon",
-            Tab::Torment => "Torment",
         }
     }
 }
@@ -128,9 +124,6 @@ pub struct Ascension {
     warned: Vec<u32>,
     dirty: bool,
     ticks: u32,
-    torment: Torment,
-    /// round robin over the players at a torment, one sweep per tick
-    sweep_next: usize,
     /// clients that have their Paragon tree
     trees_sent: Vec<u64>,
     fall: Fall,
@@ -199,14 +192,13 @@ impl Ascension {
         self.players.iter().find(|(_, &p)| p == player).map(|(&c, _)| c)
     }
 
-    /// Adds or takes back what the account gives (attribute points, Paragon ranks, and
-    /// `weapons`, the Torment's damage factor, on `DamageMod_Multiplier`) until each slot of
-    /// the player holds it on top of its own value. Returns whether anything was written.
-    fn sync(&mut self, world: &World, player: u32, account: u64, weapons: f64) -> bool {
+    /// Adds or takes back what the account gives (attribute points, Paragon ranks) until
+    /// each slot of the player holds it on top of its own value. Returns whether anything
+    /// was written.
+    fn sync(&mut self, world: &World, player: u32, account: u64) -> bool {
         let wanted: Vec<(u32, f64)> = self.accounts.get(&account).map_or_else(Vec::new, |a| {
             let mut by_slot: Vec<(u32, f64)> = Vec::new();
-            let torment = (weapons > 1.0).then_some(("DamageMod_Multiplier", weapons - 1.0));
-            for (name, amount) in a.bonuses().into_iter().chain(torment) {
+            for (name, amount) in a.bonuses() {
                 let Some(id) = attr::id_of(name) else { continue };
                 match by_slot.iter_mut().find(|s| s.0 == id) {
                     Some(s) => s.1 += amount,
@@ -266,40 +258,14 @@ impl Ascension {
         wrote
     }
 
-    /// Raises the enemies around one player at a torment (round robin, one per tick); with
-    /// nobody at a torment, puts raised enemies back to their own level.
-    fn sweep(&mut self, world: &World) {
+    /// Loot follows the highest Treasure hunter rank among the players online (the game's
+    /// loot rolls carry no player; on a server of friends they mostly play together).
+    fn loot(&mut self, world: &World) {
         if self.ticks % FORGET_EVERY == 0 {
-            self.torment.forget_gone(world);
             self.summons.forget_gone(world);
         }
-        let tormented: Vec<(u32, u32)> = self
-            .players
-            .values()
-            .filter_map(|&p| {
-                let torment = self.accounts.get(&world.player_account(p)?)?.torment(&self.settings);
-                (torment > 0).then_some((p, torment))
-            })
-            .collect();
-        // loot follows the highest Torment and Treasure hunter among the players online (the
-        // game's loot rolls carry no player; on a server of friends they mostly play together)
-        let highest = tormented.iter().map(|d| d.1).max().unwrap_or(0);
         let treasure = self.players.values().filter_map(|&p| Some(self.accounts.get(&world.player_account(p)?)?.treasure())).max().unwrap_or(0);
-        let (min_level, add_levels, rarity) = torment::loot(highest, treasure, self.settings.torment_min_level, self.settings.levels_per_torment);
-        world.set_loot_boost(min_level, add_levels, rarity);
-        if tormented.is_empty() {
-            if !self.torment.raised.is_empty() {
-                let lowered = self.torment.lower_all(world);
-                log!("ascension: nobody at a Torment level, {lowered} enemy(s) back to their own level");
-            }
-            return;
-        }
-        let (player, torment) = tormented[self.sweep_next % tormented.len()];
-        self.sweep_next = self.sweep_next.wrapping_add(1);
-        let raised = self.torment.sweep(world, player, torment, self.settings.levels_per_torment, self.settings.torment_min_level, self.settings.torment_radius);
-        if raised > 0 {
-            log!("ascension: {raised} enemy(s) around player {player} raised to Torment {torment} ({} raised in all)", self.torment.raised.len());
-        }
+        world.set_loot_boost(0.0, 0.0, progress::treasure_rarity(treasure));
     }
 
     fn window(&self, world: &World, client: u64, tab: Tab) -> ToClient {
@@ -316,7 +282,6 @@ impl Ascension {
                 match tab {
                     Tab::Attributes => self.attributes_tab(&a, &mut content),
                     Tab::Paragon => self.paragon_tab(&a, &mut content),
-                    Tab::Torment => self.torment_tab(world, p, &a, &mut content),
                 }
             }
         }
@@ -359,8 +324,7 @@ impl Ascension {
             }
         }
         if self.dirty {
-            let weapons = self.weapons(&world, player);
-            if self.sync(&world, player, key, weapons) {
+            if self.sync(&world, player, key) {
                 self.save();
             }
         }
@@ -433,82 +397,6 @@ impl Ascension {
                 content.push(Node::Text { text: format!("{}{per_rank}{cost}{after}", skill.effect) });
             }
         }
-    }
-
-    /// Torment as a table: one row per level, clicked to choose it.
-    fn torment_tab(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
-        let s = &self.settings;
-        let (chosen, unlocked) = (a.torment(s), a.unlocked_torment(s));
-        let level = |t: u32| torment::target(s.torment_min_level, t, s.levels_per_torment, s.torment_min_level);
-        let health = |t: u32| torment::enemy_health(level(t)) / torment::enemy_health(s.torment_min_level);
-        let weapons = |t: u32| torment::weapon_scaling(t, s.levels_per_torment, s.torment_min_level, s.torment_kill_time);
-        let legendary = |t: u32| (torment::loot(t, 0, s.torment_min_level, s.levels_per_torment).2[4] - 1.0) * 100.0;
-        content.push(Node::Heading { text: if chosen == 0 { "Torment off".into() } else { format!("Torment {chosen}") } });
-        content.push(Node::Text {
-            text: if chosen == 0 {
-                "Enemies, loot and XP as the game made them.".into()
-            } else {
-                format!(
-                    "Hostile enemies around you are at least level {:.0} with {:.1} times the health and hit harder. Your weapons deal {:.1} times the damage. More rare, epic and legendary loot, {:.0} % more Ascension XP.",
-                    level(chosen),
-                    health(chosen),
-                    weapons(chosen),
-                    s.torment_xp_bonus * chosen as f64 * 100.0
-                )
-            },
-        });
-        let effective = self.effective_torment(world, player);
-        if effective > chosen {
-            content.push(Node::Text { text: format!("A player near you is at Torment {effective}: the enemies around you and your weapons follow it.") });
-        }
-        content.push(Node::Text {
-            text: if unlocked < s.max_torment {
-                format!("Click a level to choose it. Torment {} opens at Ascension {}.", unlocked + 1, (unlocked + 1) * s.levels_per_torment_unlock)
-            } else {
-                "Click a level to choose it.".into()
-            },
-        });
-        let mut rows = vec!["\tEnemies\tEnemy health\tYour weapons\tLegendary loot\tXP".to_string()];
-        for t in 0..=s.max_torment {
-            let mark = if t == chosen { "* " } else { "" };
-            rows.push(match t {
-                0 => format!("{mark}Off\tas made\tx1.0\tx1.0\t+0 %\t+0 %"),
-                t if t > unlocked => format!("Torment {t}\topens at Ascension {}", t * s.levels_per_torment_unlock),
-                t => format!(
-                    "{mark}Torment {t}\tlevel {:.0}+\tx{:.1}\tx{:.1}\t+{:.0} %\t+{:.0} %",
-                    level(t),
-                    health(t),
-                    weapons(t),
-                    legendary(t),
-                    s.torment_xp_bonus * t as f64 * 100.0
-                ),
-            });
-        }
-        content.push(Node::List { id: "torment".into(), entries: rows });
-    }
-
-    /// The Torment a player's surroundings are at: the highest of the players within the
-    /// Torment radius (enemies follow it, so weapons do too).
-    fn effective_torment(&self, world: &World, player: u32) -> u32 {
-        let at = world.position(player);
-        self.players
-            .values()
-            .filter(|&&p| {
-                p == player
-                    || match (at, world.position(p)) {
-                        (Some(a), Some(b)) => ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() <= self.settings.torment_radius,
-                        _ => false,
-                    }
-            })
-            .filter_map(|&p| Some(self.accounts.get(&world.player_account(p)?)?.torment(&self.settings)))
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// How much more damage the player's weapons deal at their surroundings' Torment.
-    fn weapons(&self, world: &World, player: u32) -> f64 {
-        let s = &self.settings;
-        torment::weapon_scaling(self.effective_torment(world, player), s.levels_per_torment, s.torment_min_level, s.torment_kill_time)
     }
 
     /// The Paragon skills as a skill tree for the game's SKILLS page: a start node in the
@@ -687,17 +575,6 @@ impl Mod for Ascension {
         match (node.as_str(), &event, account) {
             ("open", Event::Menu, _) => {}
             ("tabs", Event::Click { index: Some(i) }, _) => tab = Tab::ALL.get(*i as usize).copied().unwrap_or(tab),
-            // row 0 is the table's header, row 1 Torment 0
-            ("torment", Event::Click { index: Some(row) }, Some(account)) => {
-                let Some(want) = row.checked_sub(1) else { return };
-                let a = self.accounts.entry(account).or_default();
-                if want > a.unlocked_torment(&self.settings) {
-                    return;
-                }
-                let chosen = a.choose_torment(want, &self.settings);
-                log!("ascension: player {:?} chose Torment {chosen}", player);
-                self.dirty = true;
-            }
             ("reset", Event::Click { .. }, Some(account)) => {
                 self.accounts.entry(account).or_default().reset();
                 self.dirty = true;
@@ -722,8 +599,7 @@ impl Mod for Ascension {
             _ => return,
         }
         if let (Some(p), Some(account)) = (player, account) {
-            let weapons = self.weapons(&host.world(), p);
-            if self.sync(&host.world(), p, account, weapons) {
+            if self.sync(&host.world(), p, account) {
                 self.save();
             }
         }
@@ -749,8 +625,7 @@ impl Mod for Ascension {
                 self.trees_sent.retain(|&c| c != client);
             }
             if let Some(account) = world.player_account(player) {
-                let weapons = self.weapons(&world, player);
-                wrote |= self.sync(&world, player, account, weapons);
+                wrote |= self.sync(&world, player, account);
             }
         }
         let players: Vec<u32> = self.players.values().copied().collect();
@@ -773,7 +648,7 @@ impl Mod for Ascension {
                 }
             }
         }
-        self.sweep(&world);
+        self.loot(&world);
         // the Paragon tree goes out once a client's account is known, before its tab is opened
         let waiting: Vec<u64> = self.clients.iter().copied().filter(|c| !self.trees_sent.contains(c) && self.players.get(c).is_some_and(|&p| world.player_account(p).is_some())).collect();
         for (client, text) in notes {

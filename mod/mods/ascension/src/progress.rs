@@ -227,6 +227,15 @@ pub const BASE_SLOTS: [&str; 6] = ["Constitution_Base", "Spirit_Base", "Enduranc
 /// `Material_T1_Token_WeaponUpgrade_Rune01`: Runes, what the game's own Reskill costs.
 pub const RUNES: u32 = 1101501148;
 
+/// The loot's rarity weights (common, uncommon, rare, epic, legendary;
+/// `World::set_loot_boost`) at `ranks` of Treasure hunter: 6 % fewer common, 8 % more epic
+/// and 12 % more legendary rolls per rank. Better, not more: the number of drops stays the
+/// game's. No ranks: the game's own loot.
+pub fn treasure_rarity(ranks: u32) -> [f64; 5] {
+    let r = ranks as f64;
+    [1.0 / (1.0 + 0.06 * r), 1.0, 1.0, 1.0 + 0.08 * r, 1.0 + 0.12 * r]
+}
+
 /// What the server owner can tune (`settings` in the file).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -240,21 +249,6 @@ pub struct Settings {
     pub paragon_per_level: u32,
     /// points one attribute can take (the client shows primary attributes as one byte)
     pub max_points_per_attribute: u32,
-    /// highest Torment level
-    pub max_torment: u32,
-    /// Ascension levels per Torment level unlocked (5: Torment 20 at Ascension 100)
-    pub levels_per_torment_unlock: u32,
-    /// enemy levels added per Torment level above 1
-    pub levels_per_torment: u32,
-    /// the level every hostile enemy has at least from Torment 1
-    pub torment_min_level: f64,
-    /// extra Ascension XP per Torment level (0.1: +10 %)
-    pub torment_xp_bonus: f64,
-    /// metres around a player in which enemies are raised
-    pub torment_radius: f64,
-    /// how much longer a kill takes per Torment level above 1 once weapons scale with the
-    /// enemies' health (0.1: 10 %; `torment::weapon_scaling`)
-    pub torment_kill_time: f64,
     /// what taking Paragon ranks back at a Flame altar costs: the item (Runes, as the game's
     /// Reskill)
     pub refund_item: u32,
@@ -271,13 +265,6 @@ impl Default for Settings {
             levels_per_attribute_point: 5,
             paragon_per_level: 1,
             max_points_per_attribute: 100,
-            max_torment: 20,
-            levels_per_torment_unlock: 5,
-            levels_per_torment: 3,
-            torment_min_level: 50.0,
-            torment_xp_bonus: 0.1,
-            torment_radius: 80.0,
-            torment_kill_time: 0.1,
             refund_item: RUNES,
             refund_point_cost: 1,
         }
@@ -287,21 +274,12 @@ impl Default for Settings {
 impl Settings {
     pub fn from_json(v: &Value) -> Settings {
         let d = Settings::default();
-        // keys before Torment had its name ("depth"), still read
-        let key = |new: &str, old: &str| if v.get(new).is_some() { v[new].clone() } else { v[old].clone() };
         Settings {
             xp_multiplier: v["xp_multiplier"].as_f64().filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(d.xp_multiplier),
             points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
             levels_per_attribute_point: v["levels_per_attribute_point"].as_u64().map_or(d.levels_per_attribute_point, |p| p.clamp(1, 100) as u32),
             paragon_per_level: v["paragon_per_level"].as_u64().map_or(d.paragon_per_level, |p| p.min(100) as u32),
             max_points_per_attribute: v["max_points_per_attribute"].as_u64().map_or(d.max_points_per_attribute, |p| p.min(200) as u32),
-            max_torment: key("max_torment", "max_depth").as_u64().map_or(d.max_torment, |p| p.min(100) as u32),
-            levels_per_torment_unlock: v["levels_per_torment_unlock"].as_u64().map_or(d.levels_per_torment_unlock, |p| p.clamp(1, 100) as u32),
-            levels_per_torment: key("levels_per_torment", "levels_per_depth").as_u64().map_or(d.levels_per_torment, |p| p.min(50) as u32),
-            torment_min_level: v["torment_min_level"].as_f64().filter(|l| l.is_finite() && *l >= 0.0).map_or(d.torment_min_level, |l| l.min(255.0)),
-            torment_xp_bonus: key("torment_xp_bonus", "depth_xp_bonus").as_f64().filter(|b| b.is_finite() && *b >= 0.0).unwrap_or(d.torment_xp_bonus),
-            torment_radius: key("torment_radius", "depth_radius").as_f64().filter(|r| r.is_finite() && *r > 0.0).map_or(d.torment_radius, |r| r.min(300.0)),
-            torment_kill_time: v["torment_kill_time"].as_f64().filter(|k| k.is_finite() && *k >= 0.0).map_or(d.torment_kill_time, |k| k.min(10.0)),
             refund_item: v["refund_item"].as_u64().filter(|&i| i > 0 && i <= u32::MAX as u64).map_or(d.refund_item, |i| i as u32),
             refund_point_cost: v["refund_point_cost"].as_u64().map_or(d.refund_point_cost, |c| c.min(1000) as u32),
         }
@@ -314,13 +292,6 @@ impl Settings {
             "levels_per_attribute_point": self.levels_per_attribute_point,
             "paragon_per_level": self.paragon_per_level,
             "max_points_per_attribute": self.max_points_per_attribute,
-            "max_torment": self.max_torment,
-            "levels_per_torment_unlock": self.levels_per_torment_unlock,
-            "levels_per_torment": self.levels_per_torment,
-            "torment_min_level": self.torment_min_level,
-            "torment_xp_bonus": self.torment_xp_bonus,
-            "torment_radius": self.torment_radius,
-            "torment_kill_time": self.torment_kill_time,
             "refund_item": self.refund_item,
             "refund_point_cost": self.refund_point_cost,
         })
@@ -352,15 +323,13 @@ pub struct Account {
     pub xp: u64,
     /// points on each of [`STATS`]
     pub points: [u32; 6],
-    /// the Torment level the player chose (0: vanilla)
-    pub torment: u32,
     /// ranks of each of [`SKILLS`]
     pub paragon: [u32; SKILL_COUNT],
 }
 
 impl Default for Account {
     fn default() -> Account {
-        Account { level: 0, xp: 0, points: [0; 6], torment: 0, paragon: [0; SKILL_COUNT] }
+        Account { level: 0, xp: 0, points: [0; 6], paragon: [0; SKILL_COUNT] }
     }
 }
 
@@ -375,13 +344,13 @@ impl Account {
             // a skill whose maximum went down keeps its maximum; the rest is refunded
             paragon[i] = (v["paragon"][skill.key].as_u64().unwrap_or(0) as u32).min(skill.max_rank);
         }
-        Account { level: v["level"].as_u64().unwrap_or(0) as u32, xp: v["xp"].as_u64().unwrap_or(0), points, torment: v.get("torment").or_else(|| v.get("depth")).and_then(Value::as_u64).unwrap_or(0) as u32, paragon }
+        Account { level: v["level"].as_u64().unwrap_or(0) as u32, xp: v["xp"].as_u64().unwrap_or(0), points, paragon }
     }
 
     pub fn to_json(&self) -> Value {
         let points: serde_json::Map<String, Value> = STATS.iter().zip(self.points).map(|((k, _), p)| (k.to_string(), json!(p))).collect();
         let paragon: serde_json::Map<String, Value> = SKILLS.iter().zip(self.paragon).map(|(s, r)| (s.key.to_string(), json!(r))).collect();
-        json!({ "level": self.level, "xp": self.xp, "points": points, "torment": self.torment, "paragon": paragon })
+        json!({ "level": self.level, "xp": self.xp, "points": points, "paragon": paragon })
     }
 
     /// Adds Ascension XP; returns how many levels were gained.
@@ -534,25 +503,9 @@ impl Account {
         out
     }
 
-    /// The highest Torment level this account may choose.
-    pub fn unlocked_torment(&self, settings: &Settings) -> u32 {
-        (self.level / settings.levels_per_torment_unlock.max(1)).min(settings.max_torment)
-    }
-
-    /// The chosen Torment level, never above what is unlocked (settings may have changed).
-    pub fn torment(&self, settings: &Settings) -> u32 {
-        self.torment.min(self.unlocked_torment(settings))
-    }
-
-    /// Chooses a Torment level (clamped to the unlocked ones); returns the one now chosen.
-    pub fn choose_torment(&mut self, torment: u32, settings: &Settings) -> u32 {
-        self.torment = torment.min(self.unlocked_torment(settings));
-        self.torment
-    }
-
-    /// Ascension XP for `xp` game XP at the chosen Torment level.
+    /// Ascension XP for `xp` game XP.
     pub fn ascension_xp(&self, xp: u32, settings: &Settings) -> u64 {
-        (xp as f64 * settings.xp_multiplier * (1.0 + settings.torment_xp_bonus * self.torment(settings) as f64)).round() as u64
+        (xp as f64 * settings.xp_multiplier).round() as u64
     }
 
     /// Takes every point back (free).
@@ -593,18 +546,6 @@ mod tests {
         assert_eq!(a.unspent(&s), 0);
         a.reset();
         assert_eq!(a.unspent(&s), 3);
-    }
-
-    #[test]
-    fn torment_follows_ascension() {
-        let s = Settings { levels_per_torment_unlock: 1, ..Settings::default() };
-        let mut a = Account { level: 3, ..Account::default() };
-        assert_eq!(a.choose_torment(10, &s), 3);
-        assert_eq!(a.ascension_xp(100, &s), 130);
-        a.level = 1;
-        assert_eq!(a.torment(&s), 1, "a lower unlock caps the chosen torment");
-        assert_eq!(a.choose_torment(0, &s), 0);
-        assert_eq!(a.ascension_xp(100, &s), 100);
     }
 
     #[test]
@@ -698,13 +639,12 @@ mod tests {
     }
 
     #[test]
-    fn ascension_100_reaches_half_the_tree_and_torment_20() {
+    fn ascension_100_reaches_half_the_tree() {
         let s = Settings::default();
         let a = Account { level: 100, ..Account::default() };
         let tree: u32 = SKILLS.iter().map(|k| k.cost * k.max_rank).sum();
         let points = a.paragon_unspent(&s);
         assert!((tree as f64 * 0.4..=tree as f64 * 0.6).contains(&(points as f64)), "{points} of {tree}");
-        assert_eq!(a.unlocked_torment(&s), s.max_torment);
         assert_eq!(a.attribute_points(&s), 20);
     }
 
@@ -763,12 +703,19 @@ mod tests {
     }
 
     #[test]
+    fn treasure_hunter_shifts_rarity_only_with_ranks() {
+        assert_eq!(treasure_rarity(0), [1.0; 5]);
+        let r = treasure_rarity(5);
+        assert!(r[0] < 1.0 && r[3] > 1.0 && r[4] > r[3]);
+    }
+
+    #[test]
     fn json_round_trip() {
         let mut paragon = [0; SKILL_COUNT];
         paragon[0] = 1;
         paragon[2] = 2;
         paragon[SKILLS.len() - 1] = 1;
-        let a = Account { level: 4, xp: 77, points: [1, 0, 0, 2, 0, 1], torment: 2, paragon };
+        let a = Account { level: 4, xp: 77, points: [1, 0, 0, 2, 0, 1], paragon };
         assert_eq!(Account::from_json(&a.to_json()), a);
         let s = Settings {
             xp_multiplier: 2.0,
@@ -776,25 +723,10 @@ mod tests {
             levels_per_attribute_point: 3,
             paragon_per_level: 3,
             max_points_per_attribute: 50,
-            max_torment: 5,
-            levels_per_torment_unlock: 2,
-            levels_per_torment: 4,
-            torment_min_level: 40.0,
-            torment_xp_bonus: 0.2,
-            torment_radius: 60.0,
-            torment_kill_time: 0.2,
             refund_item: 7,
             refund_point_cost: 3,
         };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&json!({})), Settings::default());
-    }
-
-    #[test]
-    fn files_from_before_torment_had_its_name_still_load() {
-        let s = Settings::from_json(&json!({ "max_depth": 7, "levels_per_depth": 5, "depth_xp_bonus": 0.3, "depth_radius": 40.0 }));
-        assert_eq!((s.max_torment, s.levels_per_torment, s.torment_xp_bonus, s.torment_radius), (7, 5, 0.3, 40.0));
-        assert_eq!(Account::from_json(&json!({ "level": 3, "depth": 2 })).torment, 2);
-        assert_eq!(Account::from_json(&json!({ "level": 3, "depth": 2 })).to_json()["torment"], 2);
     }
 }
