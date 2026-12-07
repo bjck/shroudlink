@@ -26,7 +26,8 @@ any time, in the Torment tab.
 
 Where to find it (press K for the MODS page):
   MODS > Ascension   tabs for attribute points, the Paragon skills and Torment
-  Paragon tab        next to MODS: the Paragon skills as a tree on the game's SKILLS page
+  Paragon tab (P)    next to MODS: the Paragon skills as a tree on the game's SKILLS page
+                     (another key: "paragon": "X" in shroudlink_keys.json next to the game)
 
 Attribute points can be taken back for free in MODS > Ascension. Paragon points come back
 at a Flame altar: choose the Paragon tile below the game's Reskill. Like Reskill it costs

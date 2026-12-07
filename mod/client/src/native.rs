@@ -635,8 +635,8 @@ unsafe fn draw_native_mods_tab(api: &Api) {
     if mouse_click_in(rect) {
         crate::ui::mods_tab_clicked();
     }
-    // the mods' own tabs (Paragon …) after MODS, the same way, without a key
-    for (i, (label, open)) in crate::ui::mod_tabs().into_iter().enumerate() {
+    // the mods' own tabs (Paragon …) after MODS, the same way, with their key if they have one
+    for (i, (label, open, key)) in crate::ui::mod_tabs().into_iter().enumerate() {
         let mut entry = *TAB_TEMPLATE.lock().unwrap();
         *(entry.as_mut_ptr().add(TAB_LABEL) as *mut *const u8) = label.as_ptr();
         *(entry.as_mut_ptr().add(TAB_LABEL_LEN) as *mut u64) = label.len() as u64;
@@ -645,7 +645,7 @@ unsafe fn draw_native_mods_tab(api: &Api) {
         entry[TAB_MARKS] = 0;
         entry[TAB_MARKS + 1] = 0;
         let mut rect = [0f32; 4];
-        KEY_OVERRIDE.store(NO_KEY, std::sync::atomic::Ordering::Relaxed);
+        KEY_OVERRIDE.store(key.map_or(NO_KEY, |c| c as u16 - b'A' as u16 + HID_KEY_A), std::sync::atomic::Ordering::Relaxed);
         api.tab_widget.call(entry.as_mut_ptr(), rect.as_mut_ptr());
         KEY_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
         if mouse_click_in(rect) {

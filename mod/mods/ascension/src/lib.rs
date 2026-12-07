@@ -638,7 +638,7 @@ impl Mod for Ascension {
         };
         host.send(client, &entries.to_message());
         // the Paragon tree as a tab of its own next to MODS (the Ascension window has the list)
-        host.send(client, &ToClient::Tab { owner: ID.into(), id: "paragon".into(), label: "Paragon".into() }.to_message());
+        host.send(client, &ToClient::Tab { owner: ID.into(), id: "paragon".into(), label: "Paragon".into(), key: "P".into() }.to_message());
         // taking ranks back: a tile of its own in the Flame altar's menu
         host.send(client, &altar::tile().to_message());
     }

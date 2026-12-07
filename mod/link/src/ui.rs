@@ -164,8 +164,16 @@ pub enum ToClient {
     /// A tab of its own in the player menu, after MODS: clicking it shows the page of the
     /// owner's menu entry `id` alone (it gets the same `menu` event as a click on the
     /// entry). An empty label removes it. Older addons ignore it: keep the entry in the
-    /// MODS menu too.
-    Tab { owner: String, id: String, label: String },
+    /// MODS menu too. `key` (a letter) opens it, also while playing, and shows above it as
+    /// the game's tabs show theirs; the player's `shroudlink_keys.json` `{"<id>": "X"}`
+    /// overrides it ("" for none), and the MODS key always wins.
+    Tab {
+        owner: String,
+        id: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        key: String,
+    },
     /// A skill tree drawn by the game's SKILLS page, shown by the mod's tab with the same
     /// `id`. Investing in a node (the game's own key or click) comes back as `ui_event`
     /// with `window` = the tree id, `node` = the node id and a click; the mod decides and

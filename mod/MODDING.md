@@ -56,8 +56,10 @@ A mod can:
   a menu is open and the addon keeps where. Send it again when it changes, with no rows to
   remove it; older addons ignore it. The damage meter's fight panel is one (`mods/meter`).
 - give a menu entry a **tab of its own** in the player menu, after MODS (`Tab`: owner, the
-  entry's id, a label; an empty label removes it). The addon draws it with the game's tab
-  widget; a click shows that entry's windows alone over the whole page, with the same
+  entry's id, a label; an empty label removes it; optionally a `key` letter). The addon
+  draws it with the game's tab widget, the key above it as the game's tabs show theirs; the
+  key opens it in the player menu and while playing (`shroudlink_keys.json`
+  `{"<tab id>": "X"}` lets the player change it, "" for none; the MODS key wins). A click shows that entry's windows alone over the whole page, with the same
   `menu` event a click on the entry sends. Older addons ignore it, so keep the entry in
   the MODS list too. `mods/ascension` puts its Paragon tree there (below), and keeps a list
   of the same skills in its MODS window for addons without the tree.

@@ -36,7 +36,8 @@ pub struct UiState {
     drag: Option<(String, (f32, f32))>,
     last_screen: u8,
     /// mod tabs after MODS in the player menu: (owner, entry id, label)
-    pub tabs: Vec<(String, String, String)>,
+    /// mod tabs: owner, id, label, key letter
+    pub tabs: Vec<(String, String, String, Option<char>)>,
     /// mod skill trees: owner, id, version (changes with every update), nodes, links
     pub trees: Vec<(String, String, u64, Vec<TreeNode>, Vec<TreeLink>)>,
     /// their point counters ([in use, available]) and emblem tints, by owner and id
@@ -213,7 +214,7 @@ fn shown_tree_key() -> Option<(String, String)> {
         return None;
     }
     let ui = UI.lock().unwrap();
-    let (owner, id, _) = ui.tabs.get(PAGE_TAB.load(Ordering::Relaxed) as usize)?;
+    let (owner, id, ..) = ui.tabs.get(PAGE_TAB.load(Ordering::Relaxed) as usize)?;
     ui.trees.iter().any(|t| &t.0 == owner && &t.1 == id).then(|| (owner.clone(), id.clone()))
 }
 
@@ -230,9 +231,20 @@ pub fn shown_tree() -> Option<(String, String, u64, Vec<TreeNode>, Vec<TreeLink>
 }
 
 /// Labels of the mod tabs and whether each one's page is open.
-pub fn mod_tabs() -> Vec<(String, bool)> {
+pub fn mod_tabs() -> Vec<(String, bool, Option<char>)> {
     let open = if mods_page_open() { PAGE_TAB.load(Ordering::Relaxed) } else { NO_TAB };
-    UI.lock().unwrap().tabs.iter().enumerate().map(|(i, t)| (t.2.clone(), open == i as u64)).collect()
+    UI.lock().unwrap().tabs.iter().enumerate().map(|(i, t)| (t.2.clone(), open == i as u64, t.3)).collect()
+}
+
+/// The letter that opens a mod tab: `shroudlink_keys.json` `{"<tab id>": "P"}` (an empty
+/// string: none), else the mod's suggestion; never the MODS key.
+fn tab_key(id: &str, suggested: &str) -> Option<char> {
+    let chosen = crate::input::key_settings()[id].as_str().unwrap_or(suggested);
+    chosen.chars().next().map(|c| c.to_ascii_uppercase()).filter(|c| c.is_ascii_uppercase() && *c != crate::input::mods_key())
+}
+
+fn publish_tab_keys(tabs: &[(String, String, String, Option<char>)]) {
+    crate::input::set_tab_keys(tabs.iter().filter_map(|t| t.3).fold(0, |m, c| m | 1 << (c as u32 - 'A' as u32)));
 }
 
 /// A mod tab was clicked: its page opens (a second click closes it).
@@ -241,7 +253,7 @@ pub fn mod_tab_clicked(index: usize) {
         set_page_open(false);
         return;
     }
-    let Some((owner, id, label)) = UI.lock().unwrap().tabs.get(index).cloned() else { return };
+    let Some((owner, id, label, _)) = UI.lock().unwrap().tabs.get(index).cloned() else { return };
     log!("ui: {owner} tab '{label}' opened");
     PAGE_TAB.store(index as u64, Ordering::Relaxed);
     PAGE_OPEN.store(true, Ordering::Relaxed);
@@ -271,7 +283,7 @@ pub fn draw_mods_tab(api: &Api) {
         if clicked {
             mods_tab_clicked();
         }
-        for (i, (label, open)) in mod_tabs().into_iter().enumerate() {
+        for (i, (label, open, _)) in mod_tabs().into_iter().enumerate() {
             let label = if open { format!("» {label} «") } else { label };
             if api.text_button(&label, STYLE_TOP_TAB, shroudlink::string_id(format!("shroudlinkModTab{i}").as_bytes())) {
                 mod_tab_clicked(i);
@@ -318,9 +330,9 @@ pub fn game_tab_chosen() {
     save_page();
 }
 
-/// The MODS key was pressed while playing: the player menu is opening, the MODS page
-/// follows (until this time).
-static OPEN_WITH_MENU: Mutex<Option<Instant>> = Mutex::new(None);
+/// The MODS key (None) or a mod tab's key (its index) was pressed while playing: the player
+/// menu is opening, that page follows (until this time).
+static OPEN_WITH_MENU: Mutex<Option<(Instant, Option<usize>)>> = Mutex::new(None);
 
 fn handle(message: &Value) {
     let mut m = message.clone();
@@ -377,20 +389,25 @@ fn handle(message: &Value) {
                 (None, true) => {}
             }
         }
-        ToClient::Tab { owner, id, label } => {
+        ToClient::Tab { owner, id, label, key } => {
             let at = ui.tabs.iter().position(|t| t.0 == owner && t.1 == id);
+            let key = tab_key(&id, &key);
             match (at, label.is_empty()) {
                 (Some(i), true) => {
                     ui.tabs.remove(i);
                     PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
                 }
-                (Some(i), false) => ui.tabs[i].2 = label,
+                (Some(i), false) => {
+                    ui.tabs[i].2 = label;
+                    ui.tabs[i].3 = key;
+                }
                 (None, false) => {
-                    log!("ui: {owner} adds the tab '{label}'");
-                    ui.tabs.push((owner, id, label));
+                    log!("ui: {owner} adds the tab '{label}' (key {key:?})");
+                    ui.tabs.push((owner, id, label, key));
                 }
                 (None, true) => {}
             }
+            publish_tab_keys(&ui.tabs);
         }
         ToClient::SkillTree { owner, id, nodes, links, points, tint } => {
             ui.trees.retain(|t| !(t.0 == owner && t.1 == id));
@@ -489,14 +506,33 @@ pub fn draw(api: &Api) {
                 ui = UI.lock().unwrap();
             } else if screen == SCREEN_GAMEPLAY {
                 crate::input::press_menu_key();
-                *OPEN_WITH_MENU.lock().unwrap() = Some(Instant::now() + Duration::from_secs(2));
+                *OPEN_WITH_MENU.lock().unwrap() = Some((Instant::now() + Duration::from_secs(2), None));
             }
         }
-        let waiting = OPEN_WITH_MENU.lock().unwrap().filter(|until| Instant::now() < *until);
-        if waiting.is_some() && menu_visible {
+        // a mod tab's key: its page, the same way
+        let pressed = crate::input::take_tab_keys();
+        if pressed != 0 {
+            let tab = ui.tabs.iter().position(|t| t.3.is_some_and(|c| pressed & 1 << (c as u32 - 'A' as u32) != 0));
+            log!("ui: tab key for tab {tab:?} on screen {screen:#04x}, menu {menu_visible}");
+            if let Some(i) = tab {
+                if menu_visible {
+                    drop(ui);
+                    mod_tab_clicked(i);
+                    ui = UI.lock().unwrap();
+                } else if screen == SCREEN_GAMEPLAY {
+                    crate::input::press_menu_key();
+                    *OPEN_WITH_MENU.lock().unwrap() = Some((Instant::now() + Duration::from_secs(2), Some(i)));
+                }
+            }
+        }
+        let waiting = OPEN_WITH_MENU.lock().unwrap().filter(|(until, _)| Instant::now() < *until);
+        if let Some((_, target)) = waiting.filter(|_| menu_visible) {
             *OPEN_WITH_MENU.lock().unwrap() = None;
             drop(ui);
-            set_page_open(true);
+            match target {
+                Some(i) => mod_tab_clicked(i),
+                None => set_page_open(true),
+            }
             ui = UI.lock().unwrap();
         }
         if mods_page_open() && !menu_visible {
@@ -1069,7 +1105,7 @@ unsafe fn draw_page(d: &mut Draw, ui: &mut UiState, pending: &mut Pending) {
         api.end_layer(&mut layer);
         return;
     }
-    if let Some((owner, _, label)) = tab {
+    if let Some((owner, _, label, _)) = tab {
         let width = PAGE_WIDTH - PADDING[0] - PADDING[2];
         let mut content = Frame::new();
         api.open_column(&mut content, &d.key("shroudlinkTabContent"), SPACING);
