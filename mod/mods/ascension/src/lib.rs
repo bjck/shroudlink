@@ -393,7 +393,7 @@ impl Ascension {
                 // the game's font has no filled box glyph: the ranks as text
                 let after = skill.requires.and_then(|k| SKILLS.iter().find(|s| s.key == k)).map_or(String::new(), |p| format!(", after a rank of {}", p.name));
                 let cost = if skill.cost == 1 { String::new() } else { format!(", {} points a rank", skill.cost) };
-                let per_rank = if skill.max_rank == 1 { "" } else { " per rank" };
+                let per_rank = if skill.max_rank == 1 || skill.effect.contains("per rank") { "" } else { " per rank" };
                 content.push(Node::Text { text: format!("{}{per_rank}{cost}{after}", skill.effect) });
             }
         }
@@ -426,7 +426,7 @@ impl Ascension {
                 description: format!(
                     "{}{}.{} Costs {} Paragon point{} per rank.{}",
                     skill.effect,
-                    if skill.max_rank == 1 { "" } else { " per rank" },
+                    if skill.max_rank == 1 || skill.effect.contains("per rank") { "" } else { " per rank" },
                     skill.needs.map_or(String::new(), |n| format!(" Needs the {n} skill.")),
                     skill.cost,
                     if skill.cost == 1 { "" } else { "s" },

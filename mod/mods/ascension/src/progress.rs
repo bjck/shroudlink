@@ -104,6 +104,8 @@ pub struct Skill {
     pub recharge: (f32, f32),
     /// metres each of the player's falls counts as shorter, per rank (`fall.rs`)
     pub fall: f32,
+    /// metres each fall counts as shorter at the last rank instead (0: ranks add up)
+    pub fall_last: f32,
     /// what it does to the player's summons (`summons.rs`)
     pub summons: Summons,
     /// better loot rolls per rank (`World::set_loot_boost`, the best rank online counts)
@@ -121,7 +123,7 @@ pub struct Skill {
 /// A skill with the common defaults: 1 point per rank, not verified, no requirement.
 #[allow(clippy::too_many_arguments)]
 const fn skill(branch: Branch, at: (f32, u8), key: &'static str, name: &'static str, slots: &'static [(&'static str, f64)], max_rank: u32, effect: &'static str, icon: u32) -> Skill {
-    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), fall: 0.0, summons: Summons::None, treasure: false, death_save: (0.0, 0.0), needs: None, branch, at }
+    Skill { key, name, slots, max_rank, effect, verified: false, icon, cost: 1, requires: None, movement: [0, 0], recharge: (0.0, 0.0), fall: 0.0, fall_last: 0.0, summons: Summons::None, treasure: false, death_save: (0.0, 0.0), needs: None, branch, at }
 }
 
 impl Skill {
@@ -145,6 +147,9 @@ impl Skill {
     }
     const fn fall(self, metres: f32) -> Skill {
         Skill { fall: metres, ..self }
+    }
+    const fn fall_last(self, metres: f32) -> Skill {
+        Skill { fall_last: metres, ..self }
     }
     const fn summons(self, summons: Summons) -> Skill {
         Skill { summons, ..self }
@@ -176,8 +181,8 @@ pub const SKILLS: &[Skill] = &[
     skill(Explorer, (-11.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
     skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "A used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(4).requires("updraft").recharge(20.0, 5.0), // Blink
     skill(Explorer, (11.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 60.0)], 5, "+60 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
-    skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 4, "Falls hurt as if they were 4 m shorter (damage starts at 8 m, death at 16 m)", 0).requires("shroud").fall(4.0),
-    skill(Explorer, (11.0, 3), "weightless", "Weightless", &[], 1, "No fall damage at all", 0).cost(5).requires("feather").fall(10_000.0),
+    // the last rank ends fall damage, so no rank before it is wasted
+    skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 5, "Falls hurt as if they were 4 m shorter per rank (damage starts at 8 m, death at 16 m); the 5th rank ends fall damage", 0).requires("shroud").fall(4.0).fall_last(10_000.0),
     skill(Explorer, (-33.0, 1), "stamina", "Stamina", &[("Stamina_Max_Adder", 50.0)], 5, "+50 maximum stamina", 0xf2a8_b9be).verified(), // Athlete
     skill(Explorer, (-33.0, 2), "climb", "Climber", &[("StaminaDepletionMod_Climb", -0.06)], 5, "6 % less stamina used while climbing", 0).requires("stamina"),
     skill(Explorer, (33.0, 1), "speed", "Movement speed", &[("Movement_Run", 0.3), ("Movement_Sprint", 0.5)], 5, "+6 % running and sprinting speed", 0xc4f9_ee05).verified(), // Splash Dash
@@ -419,7 +424,7 @@ impl Account {
 
     /// Metres each fall counts as shorter.
     pub fn fall(&self) -> f32 {
-        SKILLS.iter().zip(self.paragon).map(|(s, r)| s.fall * r as f32).sum()
+        SKILLS.iter().zip(self.paragon).map(|(s, r)| if r == s.max_rank && s.fall_last > 0.0 { s.fall_last } else { s.fall * r as f32 }).sum()
     }
 
     /// What the ranks do to summons: permanent, and enemy levels above their master's.
@@ -700,6 +705,16 @@ mod tests {
         assert_eq!(a.updraft_recharge(), 20.0);
         assert!(a.learn(key("endless"), &s) && a.learn(key("endless"), &s));
         assert_eq!(a.updraft_recharge(), 10.0);
+    }
+
+    #[test]
+    fn feather_fall_ends_fall_damage_at_its_last_rank() {
+        let i = SKILLS.iter().position(|x| x.key == "feather").unwrap();
+        let mut a = Account::default();
+        a.paragon[i] = 4;
+        assert_eq!(a.fall(), 16.0);
+        a.paragon[i] = SKILLS[i].max_rank;
+        assert_eq!(a.fall(), 10_000.0);
     }
 
     #[test]

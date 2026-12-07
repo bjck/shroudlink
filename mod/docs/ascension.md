@@ -100,7 +100,7 @@ What players and other mods ask for (November 2026):
 
 | Branch | Skills (key) |
 |---|---|
-| Explorer | glide, updraft, endless, shroud, feather, weightless, stamina, climb, speed, swim, breath |
+| Explorer | glide, updraft, endless, shroud, feather, stamina, climb, speed, swim, breath |
 | Survivor | mining, fishing, treasure, rested, comfort, regen, medic, lifesaver, cold |
 | Defender | toughness, vitality, bulwark, parry, ward, mend, cheat_death |
 | Fighter | one_handed, hunter, two_handed, rhythm, keen, dagger, precision, backstab, bow, draw, magic, cast, necromancer, undying, bonelord |
@@ -132,7 +132,7 @@ hook on the animation speed: see Ideas.
   player falls (`wasFalling`) the mod lowers `fallStartAltitude` by their bonus once per
   fall, so the landing measures a shorter fall. Mods tick once a second, a fall that hurts
   lasts at least 1.3 s. Open: that the server decides fall damage, and that a start far
-  below the landing (Weightless: 10 000 m) gives no damage rather than something odd. The
+  below the landing (Feather fall's last rank: 10 000 m) gives no damage rather than something odd. The
   first shortened fall per player is logged with the player's position.
 - **Summons** (`summons.rs`): every 2 s, the `PlayerAlly` entities with a `LifeTime` and a
   servant `SpawnLimit` pool (Skeleton, the three necromancy gems) within 60 m of a player
@@ -197,7 +197,7 @@ That gives each slot's normal value and scale. Then check what a player notices,
 | cast | mana cost of a spell; Blizzard and Fireball cast normally |
 | necromancer | the number of skeletons a skeleton spell keeps alive |
 | undying, bonelord | skeletons stay past 60 s; their level above their heads |
-| feather, weightless | a jump from 10 to 20 m, the log line of the first fall |
+| feather | a jump from 10 to 20 m, the log line of the first fall |
 | breath | the breath bar under water |
 | toughness, bulwark, ward | health and armour on the character screen |
 | vitality, mend, parry | health refill time, healing from food and potions, parry window |
@@ -222,10 +222,6 @@ and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
 - **Auto-loot** of nearby drops, **item level past 55** (an EML data patch, phase 3).
 - Glider flight and the triple jump need hooks, like the updraft
   (`docs/research/locomotion.md`).
-- **Feather fall before Weightless** (user, 2026-12-07): one point in Weightless already
-  ends fall damage, and a path only needs a rank of the skill before it, so Feather fall's
-  4 ranks are wasted once Weightless is taken. Fold Weightless into Feather fall's last
-  rank, or make Weightless need Feather fall maxed.
 
 ## Plans
 

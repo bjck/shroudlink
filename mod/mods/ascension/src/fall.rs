@@ -1,4 +1,4 @@
-//! Feather fall and Weightless: a player's falls count as shorter.
+//! Feather fall: a player's falls count as shorter.
 //!
 //! Where fall damage starts and kills (`FallDamage.fallDamageStartDistance` 8 m and
 //! `fallDamageLethalDistance` 16 m) is template data that every player shares; an entity
