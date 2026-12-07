@@ -62,9 +62,18 @@ fn distance(a: Option<[f64; 3]>, b: Option<[f64; 3]>) -> f64 {
     }
 }
 
-/// Whether `player` lies in a bed.
+/// Whether `player` lies in a bed. A bed's action sets `Sleeping` through its overrides, not
+/// in `currentState`: the game tests a flag as `currentState`, plus the action's
+/// `setStateMask` and minus its `unsetStateMask` while the action plays (`playbackContext.state`
+/// bit 0, docs/research/locomotion.md).
 pub fn sleeping(world: &World, player: u32) -> bool {
-    world.field::<u64>(player, "Actor", "currentState").is_some_and(|s| s & SLEEPING != 0)
+    let actor = |path: &str| world.field::<u64>(player, "Actor", path);
+    let Some(mut state) = actor("currentState") else { return false };
+    if world.field::<u8>(player, "Actor", "currentAction.playbackContext.state").is_some_and(|s| s & 1 != 0) {
+        state |= actor("currentAction.playbackContext.setStateMask").unwrap_or(0);
+        state &= !actor("currentAction.playbackContext.unsetStateMask").unwrap_or(0);
+    }
+    state & SLEEPING != 0
 }
 
 /// Ends `entity`'s life now: `endOfLife` back to `came` (in the past), and the game may

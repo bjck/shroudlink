@@ -144,7 +144,8 @@ hook on the animation speed: see Ideas.
   `MaxSkeletonSpellCount`), and whether owner and pool are stored per entity (logged once).
   Undying servants are sent away by putting `endOfLife` back to when they came and
   clearing `preventDestroy`, so the game removes them as it removes any summon whose time
-  is up: when their master sleeps in a bed (`Actor.currentState` bit 11, `Sleeping`), is
+  is up: when their master lies in a bed, day or night (`Sleeping`, bit 11, which the bed's
+  action sets through `setStateMask`, not in `currentState`; seen in game), is
   offline or more than 100 m away, presses "Send your servants away" on the Paragon tab of
   the Ascension window, or takes Undying back. `LifeTime` is saved with the world and no
   summon template sets `preventDestroy`, so one that has it but that the mod does not know
