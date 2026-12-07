@@ -75,6 +75,7 @@ static API: HostApi = HostApi {
     set_updraft_recharge: crate::movement::api_set_updraft_recharge,
     set_death_guard: crate::death::api_set_death_guard,
     death_guard: crate::death::api_death_guard,
+    pay_items: crate::items::api_pay_items,
 };
 
 /// Ticks handed to v5 mods, for the self-test.

@@ -224,6 +224,9 @@ pub const SKILLS: &[Skill] = &[
 /// The `X_Base` slot of each of [`STATS`]: what skill nodes raise.
 pub const BASE_SLOTS: [&str; 6] = ["Constitution_Base", "Spirit_Base", "Endurance_Base", "Strength_Base", "Dexterity_Base", "Intelligence_Base"];
 
+/// `Material_T1_Token_WeaponUpgrade_Rune01`: Runes, what the game's own Reskill costs.
+pub const RUNES: u32 = 1101501148;
+
 /// What the server owner can tune (`settings` in the file).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -252,6 +255,12 @@ pub struct Settings {
     /// how much longer a kill takes per Torment level above 1 once weapons scale with the
     /// enemies' health (0.1: 10 %; `torment::weapon_scaling`)
     pub torment_kill_time: f64,
+    /// what taking Paragon ranks back at a Flame altar costs: the item (Runes, as the game's
+    /// Reskill)
+    pub refund_item: u32,
+    /// items per Paragon point given back (the game's Reskill takes 1 per skill point, one
+    /// node or all of them)
+    pub refund_point_cost: u32,
 }
 
 impl Default for Settings {
@@ -269,6 +278,8 @@ impl Default for Settings {
             torment_xp_bonus: 0.1,
             torment_radius: 80.0,
             torment_kill_time: 0.1,
+            refund_item: RUNES,
+            refund_point_cost: 1,
         }
     }
 }
@@ -291,6 +302,8 @@ impl Settings {
             torment_xp_bonus: key("torment_xp_bonus", "depth_xp_bonus").as_f64().filter(|b| b.is_finite() && *b >= 0.0).unwrap_or(d.torment_xp_bonus),
             torment_radius: key("torment_radius", "depth_radius").as_f64().filter(|r| r.is_finite() && *r > 0.0).map_or(d.torment_radius, |r| r.min(300.0)),
             torment_kill_time: v["torment_kill_time"].as_f64().filter(|k| k.is_finite() && *k >= 0.0).map_or(d.torment_kill_time, |k| k.min(10.0)),
+            refund_item: v["refund_item"].as_u64().filter(|&i| i > 0 && i <= u32::MAX as u64).map_or(d.refund_item, |i| i as u32),
+            refund_point_cost: v["refund_point_cost"].as_u64().map_or(d.refund_point_cost, |c| c.min(1000) as u32),
         }
     }
 
@@ -308,6 +321,8 @@ impl Settings {
             "torment_xp_bonus": self.torment_xp_bonus,
             "torment_radius": self.torment_radius,
             "torment_kill_time": self.torment_kill_time,
+            "refund_item": self.refund_item,
+            "refund_point_cost": self.refund_point_cost,
         })
     }
 }
@@ -483,7 +498,24 @@ impl Account {
         true
     }
 
-    /// Takes every Paragon rank back (free).
+    /// Takes one rank of skill `i` back; false if it has none, or if it is the last rank
+    /// of a skill another learned skill requires.
+    pub fn unlearn(&mut self, i: usize) -> bool {
+        let Some(skill) = SKILLS.get(i) else { return false };
+        let needed = || SKILLS.iter().zip(self.paragon).any(|(s, r)| r > 0 && s.requires == Some(skill.key));
+        if self.paragon[i] == 0 || (self.paragon[i] == 1 && needed()) {
+            return false;
+        }
+        self.paragon[i] -= 1;
+        true
+    }
+
+    /// Paragon ranks learned (each can be taken back one by one, a chain from its end).
+    pub fn paragon_ranks(&self) -> u32 {
+        self.paragon.iter().sum()
+    }
+
+    /// Takes every Paragon rank back.
     pub fn reset_paragon(&mut self) {
         self.paragon = [0; SKILL_COUNT];
     }
@@ -586,6 +618,21 @@ mod tests {
         assert!(a.learn(updraft, &s), "3 of the 3 points left");
         assert_eq!(a.paragon_unspent(&s), 0);
         assert!(!a.learn(updraft, &s), "the second rank costs 3 again");
+    }
+
+    #[test]
+    fn ranks_come_back_from_the_end_of_a_chain() {
+        let s = Settings::default();
+        let updraft = SKILLS.iter().position(|k| k.key == "updraft").unwrap();
+        let glide = SKILLS.iter().position(|k| k.key == "glide").unwrap();
+        let mut a = Account { level: 10, ..Account::default() };
+        assert!(a.learn(glide, &s) && a.learn(glide, &s) && a.learn(updraft, &s));
+        assert!(a.unlearn(glide), "a second rank is not needed by updraft");
+        assert!(!a.unlearn(glide), "the last rank is: updraft requires it");
+        assert!(a.unlearn(updraft) && a.unlearn(glide));
+        assert!(!a.unlearn(glide), "nothing left");
+        assert_eq!(a.paragon_ranks(), 0);
+        assert_eq!(a.paragon_unspent(&s), 10);
     }
 
     #[test]
@@ -736,6 +783,8 @@ mod tests {
             torment_xp_bonus: 0.2,
             torment_radius: 60.0,
             torment_kill_time: 0.2,
+            refund_item: 7,
+            refund_point_cost: 3,
         };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&json!({})), Settings::default());

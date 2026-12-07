@@ -198,7 +198,24 @@ pub enum ToClient {
         #[serde(default, skip_serializing_if = "is_zero")]
         updraft_recharge: f32,
     },
+    /// A tile of the mod's own in a station's menu, drawn like the game's tiles: `station`
+    /// "flame_altar" puts it after Reskill in the Flame altar's menu, `title` on the tile and
+    /// `description` beside it while it is highlighted. Choosing it shows the owner's window
+    /// `id` as the menu's page (the mod gets `ui_event` with `window` = `id`, `node` =
+    /// "open" and `menu`, and answers with `Open`); Back or leaving the station closes it.
+    /// An empty title removes the tile. Older addons ignore it.
+    StationTile {
+        owner: String,
+        station: String,
+        id: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+    },
 }
+
+/// `ToClient::StationTile::station` of the Flame altar's menu.
+pub const STATION_FLAME_ALTAR: &str = "flame_altar";
 
 /// A message the addon sends to a mod about inventory slots.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

@@ -16,7 +16,7 @@ The game ends at level 50. Ascension makes it endless, in three parts that feed 
 |---|---|---|
 | **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point; every 5th an attribute point and the next Torment level, so Ascension 100 reaches Torment 20 and about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon, Torment) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
-| **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back in MODS > Ascension while standing at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m). The game's own skill reset at the Flame raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
+| **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Taken back at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m) on the **Paragon** tile next to the game's Reskill (`altar.rs`): one rank at a time (Modify) or all at once, for Runes like Reskill, 1 per Paragon point; the Runes come from the backpack first, then from inventories within 80 m, nearest first (the game's Reskill counts the base's storage too). The game's own Reskill raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 | **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
 
 The loop: play at the cap → Ascension levels → points make the character stronger and the
@@ -43,6 +43,8 @@ the game). Without the addon, or with one older than this branch, nothing is cou
 | `torment_min_level` | 50 | the level hostile enemies have at least from Torment 1 |
 | `torment_xp_bonus` | 0.1 | extra Ascension XP per Torment level (+10 %) |
 | `torment_radius` | 80 | metres around a player in which enemies are raised |
+| `refund_item` | 1101501148 | what taking Paragon ranks back costs: Runes, the game's Reskill item (`Material_T1_Token_WeaponUpgrade_Rune01`) |
+| `refund_point_cost` | 1 | items per Paragon point given back, one rank or all of them |
 | `torment_kill_time` | 0.1 | how much longer a kill takes per Torment level above 1 once weapons scale (below) |
 
 An account that has more points spent than the settings give (settings changed, a skill's
@@ -235,9 +237,8 @@ and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
   ends fall damage, and a path only needs a rank of the skill before it, so Feather fall's
   4 ranks are wasted once Weightless is taken. Fold Weightless into Feather fall's last
   rank, or make Weightless need Feather fall maxed.
-- **Paragon reset in the altar's own menu**: an addon building block that adds a mod entry
-  to the game's Flame altar menu (for now a button in MODS > Ascension that works at an
-  altar).
+- **Modify Skill Tree… as a tree**: the altar's Modify view is a list with a −1 button per
+  learned skill; the game's Reskill shows the tree instead, where a click takes a rank back.
 
 ## Plans
 

@@ -165,8 +165,8 @@ impl FieldValue for [u8; 16] {
 /// `entities_near` and `move_items` to `HostApi`; v7 appends `give_items` and `remove_items`;
 /// v8 `world_chest_name`; v9 `attribute`, `set_attribute`, `player_account` and
 /// `set_loot_boost`; v10 `set_movement`; v11 `read_field`, `write_field` and `field_offset`;
-/// v12 `set_updraft_recharge`; v13 `set_death_guard` and `death_guard`.
-pub const ABI_VERSION: u32 = 13;
+/// v12 `set_updraft_recharge`; v13 `set_death_guard` and `death_guard`; v14 `pay_items`.
+pub const ABI_VERSION: u32 = 14;
 
 /// One inventory slot. `id` is `page entity | slot index << 32` (the same on client and
 /// server within a session); an empty slot has `count == 0`.
@@ -295,6 +295,9 @@ pub struct HostApi {
     pub set_death_guard: unsafe extern "C" fn(entity: u32, health: f32) -> bool,
     /// The armed guard's health share, 0 when none is armed.
     pub death_guard: unsafe extern "C" fn(entity: u32) -> f32,
+    // v14
+    /// Takes `count` of `item` from a player's inventory, all or nothing.
+    pub pay_items: unsafe extern "C" fn(player: u32, item: u32, count: u32) -> bool,
 }
 
 /// What a mod DLL exports through `shroudlink_mod_v2`. Strings are UTF-8 with a length.
@@ -664,6 +667,17 @@ impl World<'_> {
             return None;
         }
         Some(unsafe { (self.api.death_guard)(entity) }).filter(|&h| h > 0.0)
+    }
+
+    /// Takes `count` of `item` (a plain stackable item, such as runes) from a player's
+    /// inventory as a price: all of them or none, never the player's equipment or the item
+    /// in hand. False if the player has too few or the server cannot (host v14; the
+    /// feature "items"). The only way a mod takes from a player: say what it costs first.
+    pub fn pay_items(&self, player: u32, item: u32, count: u32) -> bool {
+        if self.api.version < 14 {
+            return false;
+        }
+        unsafe { (self.api.pay_items)(player, item, count) }
     }
 
     /// An attribute slot of an entity (`attr::LEVEL`, `attr::STRENGTH_BASE` …), None if the
@@ -1076,11 +1090,14 @@ pub mod testing {
     unsafe extern "C" fn death_guard(_: u32) -> f32 {
         0.0
     }
+    unsafe extern "C" fn pay_items(_: u32, _: u32, _: u32) -> bool {
+        false
+    }
 
     impl Default for MockHost {
         fn default() -> Self {
             MockHost {
-                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard },
+                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard, pay_items },
                 sent: Box::default(),
             }
         }

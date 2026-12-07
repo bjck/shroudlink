@@ -23,6 +23,7 @@
 //!   does not add twice and a restart starts over.
 //! - Saved in `shroudlink_ascension.json` next to the server (`.new`, then renamed).
 
+mod altar;
 mod cheat_death;
 mod fall;
 mod progress;
@@ -137,6 +138,8 @@ pub struct Ascension {
     cheat_death: CheatDeath,
     /// player -> the Rested slot as last seen: logged when it changes, to check Home comforts
     rested: HashMap<u32, f64>,
+    /// clients with the Paragon page of the Flame altar open, and what it shows
+    altar_views: HashMap<u64, altar::View>,
 }
 
 impl Ascension {
@@ -322,6 +325,66 @@ impl Ascension {
         ToClient::Open { owner: ID.into(), window: Window { id: WINDOW.into(), title: "Ascension".into(), content } }
     }
 
+    /// A click on the Paragon page of the Flame altar (`altar::page`).
+    fn altar_event(&mut self, host: &mut Host, client: u64, node: &str, event: &Event) {
+        if matches!(event, Event::Closed) {
+            self.altar_views.remove(&client);
+            return;
+        }
+        let world = host.world();
+        let Some(player) = world.player_of(client) else { return };
+        let Some(key) = world.player_account(player) else { return };
+        let Some(action) = altar::action(node) else { return };
+        let mut view = self.altar_views.get(&client).copied().unwrap_or_default();
+        let mut note = None;
+        let s = &self.settings;
+        match action {
+            altar::Action::Show(v) => view = v,
+            altar::Action::RefundAll | altar::Action::Unlearn(_) => {
+                let a = self.accounts.entry(key).or_default();
+                let mut after = a.clone();
+                let (possible, cost) = match action {
+                    altar::Action::Unlearn(i) => (after.unlearn(i), altar::unlearn_cost(i, s)),
+                    _ => {
+                        after.reset_paragon();
+                        (a.paragon_ranks() > 0, altar::reset_cost(a, s))
+                    }
+                };
+                if !at_altar(&world, player) {
+                    note = Some("Stand at a Flame altar to take Paragon ranks back.".to_string());
+                } else if !possible {
+                    note = Some(match action {
+                        altar::Action::Unlearn(i) => format!("{} keeps its last rank: another skill needs it.", SKILLS[i].name),
+                        _ => "No Paragon ranks to take back.".into(),
+                    });
+                } else if !altar::Runes::find(&world, player, s.refund_item).pay(&world, player, s.refund_item, cost) {
+                    note = Some(format!("Taking that back costs {}, from your backpack or the base's storage.", altar::runes_text(cost)));
+                } else {
+                    log!("ascension: player {player} paid {}: {action:?}", altar::runes_text(cost));
+                    *a = after;
+                    self.dirty = true;
+                }
+            }
+        }
+        self.altar_views.insert(client, view);
+        if self.dirty {
+            let weapons = self.weapons(&world, player);
+            if self.sync(&world, player, key, weapons) {
+                self.save();
+            }
+        }
+        let runes = altar::Runes::find(&world, player, self.settings.refund_item).total();
+        let page = self.accounts.get(&key).map(|a| altar::page(a, &self.settings, runes, view));
+        drop(world);
+        if let Some(page) = page {
+            host.send(client, &page.to_message());
+        }
+        if let Some(text) = note {
+            host.send(client, &ToClient::Notify { owner: ID.into(), text }.to_message());
+        }
+        self.send_tree(host, client);
+    }
+
     fn header(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
         content.push(Node::Heading { text: format!("Ascension {}", a.level) });
         let at_cap = matches!((world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)), (Some(l), Some(m)) if l >= m);
@@ -358,7 +421,7 @@ impl Ascension {
     fn paragon_tab(&self, a: &Account, content: &mut Vec<Node>) {
         let s = &self.settings;
         content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), a.level * s.paragon_per_level) });
-        content.push(Node::Text { text: "Spend them here, or on the Paragon tab of the SKILLS page. Resetting your skills at the Flame gives them back too.".into() });
+        content.push(Node::Text { text: "Spend them here, or on the Paragon tab of the SKILLS page. The Paragon tile of a Flame altar takes ranks back for Runes.".into() });
         for branch in Branch::ALL {
             content.push(Node::Separator);
             content.push(Node::Heading { text: branch.name().into() });
@@ -376,8 +439,6 @@ impl Ascension {
                 content.push(Node::Text { text: format!("{}{per_rank}{cost}{after}", skill.effect) });
             }
         }
-        content.push(Node::Separator);
-        content.push(Node::Row { children: vec![Node::Button { id: "paragon_reset".into(), label: "Take all Paragon ranks back (at a Flame altar)".into() }] });
     }
 
     /// Torment as a table: one row per level, clicked to choose it.
@@ -584,12 +645,15 @@ impl Mod for Ascension {
         host.send(client, &entries.to_message());
         // the Paragon tree as a tab of its own next to MODS (the Ascension window has the list)
         host.send(client, &ToClient::Tab { owner: ID.into(), id: "paragon".into(), label: "Paragon".into() }.to_message());
+        // taking ranks back: a tile of its own in the Flame altar's menu
+        host.send(client, &altar::tile().to_message());
     }
 
     fn on_leave(&mut self, host: &mut Host, client: u64) {
         self.clients.retain(|&c| c != client);
         self.trees_sent.retain(|&c| c != client);
         self.open.remove(&client);
+        self.altar_views.remove(&client);
         if let Some(player) = self.players.remove(&client) {
             self.applied.remove(&player);
             self.fall.forget(player);
@@ -602,6 +666,10 @@ impl Mod for Ascension {
 
     fn on_message(&mut self, host: &mut Host, client: u64, message: &Value) {
         let Some(UiEvent { window, node, event }) = UiEvent::from_message(message) else { return };
+        if window == altar::PAGE {
+            self.altar_event(host, client, &node, &event);
+            return;
+        }
         if matches!(event, Event::Closed) {
             self.open.remove(&client);
             return;
@@ -628,15 +696,6 @@ impl Mod for Ascension {
                 let chosen = a.choose_torment(want, &self.settings);
                 log!("ascension: player {:?} chose Torment {chosen}", player);
                 self.dirty = true;
-            }
-            ("paragon_reset", Event::Click { .. }, Some(account)) => {
-                if player.is_some_and(|p| at_altar(&host.world(), p)) {
-                    self.accounts.entry(account).or_default().reset_paragon();
-                    log!("ascension: player {player:?} took their Paragon ranks back at a Flame altar");
-                    self.dirty = true;
-                } else {
-                    host.send(client, &ToClient::Notify { owner: ID.into(), text: "Stand at a Flame altar to take your Paragon ranks back.".into() }.to_message());
-                }
             }
             ("reset", Event::Click { .. }, Some(account)) => {
                 self.accounts.entry(account).or_default().reset();

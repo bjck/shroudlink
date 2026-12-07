@@ -104,6 +104,7 @@ fn row_child_height(node: &Node) -> f32 {
         Node::Button { .. } | Node::Toggle { .. } => BUTTON,
         Node::TextInput { .. } => INPUT,
         Node::Heading { .. } => TITLE,
+        Node::ItemGrid { .. } => SLOT,
         _ => LINE,
     }
 }
@@ -259,7 +260,23 @@ unsafe fn draw_inline(d: &mut super::Draw, owner: &str, window: &str, node: &mut
             }
         }
         Node::List { entries, .. } => api.text(&entries.join(" / "), STYLE_TAB_TEXT),
-        Node::ItemGrid { items, .. } => api.text(&format!("{} items", items.len()), STYLE_TAB_TEXT),
+        // in a row the items stand on one line (a price next to its button)
+        Node::ItemGrid { id, items, .. } => {
+            let mut row = Frame::new();
+            api.open_row(&mut row, &key("shroudlinkPageInlineSlots", &format!("{scope}/{id}"), 0), SLOT_GAP);
+            api.set_size(&row, items.len() as f32 * (SLOT + SLOT_GAP), SLOT);
+            let right = api.rect(&row)[0] + items.len() as f32 * (SLOT + SLOT_GAP);
+            for (i, item) in items.iter().enumerate() {
+                let (clicked, over) = api.item_slot(item.id, item.count, SLOT);
+                if clicked {
+                    event(id, Event::Click { index: Some(i as u32) });
+                }
+                if over {
+                    api.item_tip_beside(right);
+                }
+            }
+            api.close_frame(&mut row);
+        }
         Node::Tabs { id, tabs, selected } => {
             if let Some(i) = tab_buttons(d, &format!("{scope}/{id}"), tabs, *selected) {
                 event(id, Event::Click { index: Some(i) });

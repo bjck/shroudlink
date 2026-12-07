@@ -396,6 +396,14 @@ fn handle(message: &Value) {
                 ui.trees.push((owner, id, version, nodes, links));
             }
         }
+        ToClient::StationTile { owner, station, id, title, description } => {
+            drop(ui);
+            if station == shroudlink::ui::STATION_FLAME_ALTAR {
+                crate::station::set_tile(crate::station::Tile { owner, id, title, description });
+            } else {
+                log!("ui: {owner} wants a tile at the unknown station '{station}'");
+            }
+        }
         ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {
             log!("ui: {owner} notifies \"{text}\"");
@@ -890,6 +898,36 @@ pub fn before_backpack_grid(api: &Api) {
     }
 }
 
+/// Size of a station tile's page (UI units), where the game's Reskill page would be.
+const STATION_PAGE: (f32, f32) = (760.0, 620.0);
+
+/// A mod tile's page at a station (`station.rs`): the owner's window `id`, drawn by the
+/// game's page builder in place of its own page.
+pub fn draw_station_page(api: &Api, owner: &str, id: &str) {
+    let mut d = Draw { api, next_key: 0 };
+    let mut pending = Pending { events: Vec::new(), closed: Vec::new() };
+    {
+        let mut ui = UI.lock().unwrap();
+        unsafe {
+            let mut column = Frame::new();
+            api.open_column(&mut column, &ident("shroudlinkStationPage", &format!("{owner}/{id}"), 0), SPACING);
+            api.set_size(&column, STATION_PAGE.0, STATION_PAGE.1);
+            let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| w.owner == owner && w.window.id == id).collect();
+            if shown.is_empty() {
+                api.text("...", STYLE_TAB_TEXT);
+            } else {
+                page::draw_windows(&mut d, owner, &mut shown, STATION_PAGE.0, STATION_PAGE.1, &mut pending.events);
+            }
+            api.close_frame(&mut column);
+            api.draw_item_tip();
+        }
+    }
+    for (owner, event) in pending.events {
+        log!("ui: station event {owner}/{}/{} {:?}", event.window, event.node, event.event);
+        crate::link::send(event.to_message(&owner));
+    }
+}
+
 fn draw_search_field(api: &Api) {
     if !SEARCH_OPEN.load(Ordering::Relaxed) {
         return;
@@ -1028,7 +1066,7 @@ unsafe fn draw_page(d: &mut Draw, ui: &mut UiState, pending: &mut Pending) {
         api.open_column(&mut content, &d.key("shroudlinkTabContent"), SPACING);
         api.set_size(&content, width, PAGE_HEIGHT - PADDING[1] - PADDING[3]);
         if crate::switches::is_on(&owner) {
-            let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| w.owner == owner).collect();
+            let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| w.owner == owner && !crate::station::is_page(&w.owner, &w.window.id)).collect();
             page::draw_windows(d, &owner, &mut shown, width, PAGE_HEIGHT - PADDING[1] - PADDING[3] - 10.0, &mut pending.events);
         } else {
             api.text(&format!("{label} is switched off on this PC: switch it on in MODS."), STYLE_TITLE);
@@ -1093,7 +1131,7 @@ unsafe fn draw_page(d: &mut Draw, ui: &mut UiState, pending: &mut Pending) {
         api.text("Its windows, panels, marks and keys are hidden here; on the server it keeps running. Click OFF to switch it on.", STYLE_TAB_TEXT);
     }
     if let Some(owner) = owner.as_ref().filter(|o| crate::switches::is_on(o)) {
-        let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| &w.owner == owner).collect();
+        let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| &w.owner == owner && !crate::station::is_page(&w.owner, &w.window.id)).collect();
         page::draw_windows(d, owner, &mut shown, width, PAGE_HEIGHT - PADDING[1] - PADDING[3] - 10.0, &mut pending.events);
     }
     api.close_frame(&mut content);

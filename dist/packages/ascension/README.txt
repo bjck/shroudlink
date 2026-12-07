@@ -28,8 +28,10 @@ Where to find it (press K for the MODS page):
   MODS > Ascension   tabs for attribute points, the Paragon skills and Torment
   Paragon tab        next to MODS: the Paragon skills as a tree on the game's SKILLS page
 
-Attribute points can be taken back for free in MODS > Ascension. Paragon points too, while
-you stand at a Flame altar (the button is on the Paragon tab of MODS > Ascension). Progress belongs to your Steam account and is kept by
+Attribute points can be taken back for free in MODS > Ascension. Paragon points come back
+at a Flame altar: choose the Paragon tile below the game's Reskill. Like Reskill it costs
+Runes, 1 per Paragon point, from your backpack or the chests of your base; take back one
+rank at a time (Modify Skill Tree...) or all of them (Refund all). Progress belongs to your Steam account and is kept by
 the server in shroudlink_ascension.json (in singleplayer: next to the game). Back that file
 up together with your savegame.
 

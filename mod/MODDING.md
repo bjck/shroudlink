@@ -68,6 +68,13 @@ A mod can:
   a node comes back as a `ui_event` click (window = tree id, node = node id), never as the
   game's own unlock. The addon logs the game skills with an icon once ("skill tree
   catalog" in `shroudlink_client.log`). How it works: `docs/research/skilltree-ui.md`.
+- add a **tile to a station's own menu** (`StationTile`, for now
+  `STATION_FLAME_ALTAR`; an older addon logs it as unsupported and shows nothing): the game draws it like its own tiles (after Reskill on the Flame
+  altar), with the mod's title and description. Choosing it opens the game's sub-page with
+  the tile's title as header and the mod's window `id` as the page, and sends a `ui_event`
+  (window = `id`, node `open`, event `menu`) so the mod can send that window; Esc goes back
+  to the altar menu (`closed`). The window is not listed on the MODS page.
+  `mods/ascension` takes Paragon ranks back there, laid out like the game's Reskill page.
 - players can switch a mod off in their addon (the [X] in the MODS page list, since 0.5.0):
   the addon then hides that mod's windows, backpack rows, HUD panels and messages and slot
   marks, and ignores its slot keys. Your mod is not told and keeps running for that player,
@@ -80,7 +87,8 @@ A mod can:
 - work with the **world** from any callback (`host.world()`): players, positions,
   teleport, any component, nearby inventories and entities with a component
   (`entities_near`), moving stacks or exact counts (`move_items`), creating and removing plain items
-  (`give_items`, `remove_items`), chest names (`chest_name`), **attributes** (`attribute`,
+  (`give_items`, `remove_items`), charging a player all or nothing (`pay_items`, host v14:
+  from the backpack, never equipment or the item in hand), chest names (`chest_name`), **attributes** (`attribute`,
   `set_attribute`: Level, Strength_Base, Health_Max_Adder …, ids in `shroudlink_sdk::attr`), and vanilla **buffs**
   (`apply_buff`, through the game's impact VM: `server/src/buffs.rs`). `on_tick` runs
   about once a second.
@@ -182,7 +190,7 @@ Windows are trees of nodes (`link/src/ui.rs`), drawn with the game's widgets:
 | `toggle` | ON / OFF switch and label | `change {value}` |
 | `list` | clickable rows; tab-separated cells line up in columns | `click {index}` |
 | `tabs` | a tab bar along the top (`tabs`, `selected`); send the selected tab's content after it | `click {index}` |
-| `item_grid` | real inventory slots (icon, rarity) with the game's item tooltip | `click {index}` |
+| `item_grid` | real inventory slots (icon, rarity) with the game's item tooltip; inside a `row` its items stand on one line (a price beside its button) | `click {index}` |
 | `text_input` | framed field; click to type (keyboard is kept from the game) | `change {value}` on every edit (addon 0.6+), `submit {value}` on Enter |
 
 Labels must not contain `<`: the game's text starts a markup tag there and draws nothing

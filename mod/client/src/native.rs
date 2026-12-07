@@ -291,6 +291,11 @@ unsafe impl Sync for Api {}
 
 static API: OnceLock<Api> = OnceLock::new();
 
+/// The game UI functions, once `install` found them.
+pub fn api() -> Option<&'static Api> {
+    API.get()
+}
+
 /// Address of the first `[rip + disp]` operand in the first `len` bytes at `code`.
 fn rip_global(code: usize, len: usize) -> Option<usize> {
     let bytes = unsafe { std::slice::from_raw_parts(code as *const u8, len) };
