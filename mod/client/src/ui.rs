@@ -517,7 +517,7 @@ pub fn draw(api: &Api) {
             } else {
                 draw_huds(&mut d, &mut ui, screen != SCREEN_GAMEPLAY);
                 if screen == SCREEN_GAMEPLAY {
-                    draw_updraft_recharge(api, frame);
+                    draw_updraft_count(api, frame);
                 }
             }
             draw_notes(&mut d, &mut ui.notes, screen != SCREEN_GAMEPLAY);
@@ -732,37 +732,20 @@ unsafe fn draw_huds(d: &mut Draw, ui: &mut UiState, menu: bool) {
     }
 }
 
-/// Called by the game's hint widget right after it drew the hint for `action`, inside the
-/// row of key hints: after the glider's "Updraft" hint (Jump, action 10) the updrafts left
-/// follow on the same line, laid out by the game ("×3", "×1 (6 s)" while one recharges).
-pub fn after_hint(api: &Api, action: u8) {
+/// Called by the game's hint widget right after it drew the hint for `action`. The
+/// glider's "Updraft" hint (Jump, action 10) tells that the player glides; the count is
+/// drawn by `draw_updraft_count`. Frames opened here are laid out into the row but never
+/// drawn (measured 2026-12-07: placed on the game's own label, invisible), so nothing
+/// of ours goes into the row itself.
+pub fn after_hint(_api: &Api, action: u8) {
     const JUMP: u8 = 10;
-    if action != JUMP {
-        return;
-    }
-    static LOGGED: AtomicBool = AtomicBool::new(false);
-    let status = crate::movement::updrafts();
-    if !LOGGED.swap(true, Ordering::Relaxed) {
-        log!("ui: the game drew the updraft hint (updrafts {status:?})");
-    }
-    let Some((left, progress)) = status else { return };
-    let text = updraft_text(left, progress);
-    log_updraft_text("hint", &text);
-    // every element of the row is a sized frame; a bare text would get no width
-    unsafe {
-        let mut frame = Frame::new();
-        api.open_column(&mut frame, &UiStr::name("shroudlinkUpdraftHint"), 0.0);
-        api.set_size(&frame, HINT_CHAR_WIDTH * text.chars().count() as f32 + HINT_GAP, HINT_HEIGHT);
-        api.set_alignment(&frame, 0x0202);
-        api.text(&text, STYLE_TITLE);
-        let rect = api.rect(&frame);
-        api.close_frame(&mut frame);
-        *UPDRAFT_HINT.lock().unwrap() = Some((FRAME.load(Ordering::Relaxed), rect));
+    if action == JUMP {
+        UPDRAFT_HINT.store(FRAME.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 }
 
-/// Where and in which UI frame our text last followed the game's Updraft hint.
-static UPDRAFT_HINT: Mutex<Option<(u64, [f32; 4])>> = Mutex::new(None);
+/// The UI frame in which the game last drew the Updraft hint (0: never).
+static UPDRAFT_HINT: AtomicU64 = AtomicU64::new(0);
 
 /// "×2", or "×1 (6 s)" while one recharges.
 fn updraft_text(left: u32, progress: f32) -> String {
@@ -774,67 +757,77 @@ fn updraft_text(left: u32, progress: f32) -> String {
     }
 }
 
-/// Logs what the updraft text says when it changes (in game checks need it).
-fn log_updraft_text(place: &str, text: &str) {
+/// Logs what the updraft count says when it changes (in game checks need it).
+fn log_updraft_text(text: &str) {
     static LAST: Mutex<String> = Mutex::new(String::new());
     let mut last = LAST.lock().unwrap();
-    let now = format!("{place} {text}");
-    if *last != now {
-        log!("ui: updraft {now}");
-        *last = now;
+    if *last != text {
+        log!("ui: updraft count {text}");
+        *last = text.to_owned();
     }
 }
 
-/// The game shows the Updraft hint only while an updraft is ready, so with all of them
-/// used the recharge has no hint to follow: it is drawn on its own where the hint was
-/// (or at the hint row's usual place), as "Updraft ×0 (6 s)".
-unsafe fn draw_updraft_recharge(api: &Api, frame: u64) {
-    let seen = *UPDRAFT_HINT.lock().unwrap();
-    if seen.is_some_and(|(at, _)| frame.saturating_sub(at) <= HINT_FRAMES) {
-        return;
-    }
+/// The updrafts left, and the recharge of the next, on the game's round updraft icon
+/// above the key hints, while the game shows its Updraft hint (gliding) or one recharges:
+/// the count as a badge at the icon's lower right, and under the icon a thin bar that
+/// fills up as the next updraft comes back. The game's own ring around the icon
+/// (`FbUiHudPlayerStatus.updraftCircularBar`) is drawn by code not found yet, so these
+/// are boxes of our own. Frames put into the game's row of key hints are never drawn.
+unsafe fn draw_updraft_count(api: &Api, frame: u64) {
     let Some((left, progress)) = crate::movement::updrafts() else { return };
-    if progress <= 0.0 {
+    let gliding = frame.saturating_sub(UPDRAFT_HINT.load(Ordering::Relaxed)) <= HINT_FRAMES;
+    if !gliding && progress <= 0.0 {
         return;
     }
-    let text = format!("Updraft {}", updraft_text(left, progress));
-    log_updraft_text("alone", &text);
+    log_updraft_text(&updraft_text(left, progress));
     let mut layer = Layer::new();
-    let root = api.begin_layer(&mut layer, &UiStr::name("shroudlinkUpdraftRecharge"), LAYER_HUD);
+    let root = api.begin_layer(&mut layer, &UiStr::name("shroudlinkUpdraftCount"), LAYER_HUD);
     let mut root_frame = Frame::new();
     api.open_root(&mut root_frame, root);
     let screen = api.rect(&root_frame);
-    let width = HINT_CHAR_WIDTH * text.chars().count() as f32 + HINT_GAP;
-    // the hint row sits centred at about 86 % of the height (931 of 1080, measured)
-    let (x, y) = match seen {
-        Some((_, r)) if r[2] > 0.0 => (r[0], r[1]),
-        _ => ((screen[2] - width) / 2.0, screen[3] * HINT_ROW_Y),
-    };
+    let (cx, cy) = (screen[2] / 2.0 + UPDRAFT_ICON.0, screen[3] * UPDRAFT_ICON.1);
+    if progress > 0.0 {
+        let (x, y, w) = (cx - RECHARGE_BAR.0 / 2.0, cy + UPDRAFT_ICON_RADIUS + RECHARGE_BAR_GAP, RECHARGE_BAR.0);
+        api.fill(&mut root_frame, [x - 1.0, y - 1.0, w + 2.0, RECHARGE_BAR.1 + 2.0], BADGE_COLOUR);
+        api.fill(&mut root_frame, [x, y, (w * progress.min(1.0)).max(1.0), RECHARGE_BAR.1], RECHARGE_COLOUR);
+    }
+    let (bx, by) = (cx + UPDRAFT_ICON_RADIUS * 0.55, cy + UPDRAFT_ICON_RADIUS * 0.55 - BADGE_SIZE / 2.0);
+    api.fill(&mut root_frame, [bx, by, BADGE_SIZE, BADGE_SIZE], BADGE_COLOUR);
     let mut column = Frame::new();
-    api.open_column(&mut column, &UiStr::name("shroudlinkUpdraftRechargeAt"), 0.0);
+    api.open_column(&mut column, &UiStr::name("shroudlinkUpdraftBadgeAt"), 0.0);
     api.set_alignment(&column, 0x0101);
-    api.set_padding(&column, [x.max(0.0), y.max(0.0), 0.0, 0.0]);
-    let mut text_frame = Frame::new();
-    api.open_column(&mut text_frame, &UiStr::name("shroudlinkUpdraftRechargeText"), 0.0);
-    api.set_size(&text_frame, width, HINT_HEIGHT);
-    api.set_alignment(&text_frame, 0x0202);
-    api.text(&text, STYLE_TITLE);
-    api.close_frame(&mut text_frame);
+    api.set_padding(&column, [bx, by, 0.0, 0.0]);
+    let mut badge = Frame::new();
+    api.open_column(&mut badge, &UiStr::name("shroudlinkUpdraftBadge"), 0.0);
+    api.set_size(&badge, BADGE_SIZE, BADGE_SIZE);
+    let mut fit = Frame::new();
+    api.open_column(&mut fit, &UiStr::name("shroudlinkUpdraftBadgeText"), 0.0);
+    api.set_alignment(&fit, 0x0202);
+    api.text(&left.to_string(), STYLE_TITLE);
+    api.close_frame(&mut fit);
+    api.close_frame(&mut badge);
     api.close_frame(&mut column);
     api.close_frame(&mut root_frame);
     api.end_layer(&mut layer);
 }
 
+/// the count's badge: side, and its colour (dark, translucent; 0xAARRGGBB with equal
+/// channels, so the order of red and blue does not matter)
+const BADGE_SIZE: f32 = 26.0;
+const BADGE_COLOUR: u32 = 0xc018_1818;
+/// the recharge bar under the icon (width, height), its gap to the icon, and its colour
+/// (pale green like the icon; red and blue equal)
+const RECHARGE_BAR: (f32, f32) = (64.0, 5.0);
+const RECHARGE_BAR_GAP: f32 = 4.0;
+const RECHARGE_COLOUR: u32 = 0xf0a8_f0a8;
+
 /// UI frames after the last Updraft hint in which it still counts as shown
 const HINT_FRAMES: u64 = 3;
-/// the key hint row's top as a share of the screen height
-const HINT_ROW_Y: f32 = 931.2 / 1080.0;
+/// the glider's round updraft icon above the key hints: its centre from the screen's
+/// centre line and as a share of the height (964, 847 of 1920 x 1080, measured), radius
+const UPDRAFT_ICON: (f32, f32) = (4.0, 847.2 / 1080.0);
+const UPDRAFT_ICON_RADIUS: f32 = 36.0;
 
-/// The updraft count in the row of key hints: its width per character (a guess for the
-/// title font), a gap before it, and the row's height (28.8 in game).
-const HINT_CHAR_WIDTH: f32 = 13.0;
-const HINT_GAP: f32 = 10.0;
-const HINT_HEIGHT: f32 = 29.0;
 
 /// `text` cut to `max` characters, with an ellipsis.
 fn clip(text: &str, max: usize) -> String {

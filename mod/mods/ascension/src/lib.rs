@@ -597,6 +597,9 @@ impl Mod for Ascension {
     }
 
     fn on_join(&mut self, host: &mut Host, client: u64) {
+        // a reloaded addon joins again under the same id: it has lost the tree and grant
+        self.clients.retain(|&c| c != client);
+        self.trees_sent.retain(|&c| c != client);
         self.clients.push(client);
         let entries = ToClient::Entries {
             owner: ID.into(),
