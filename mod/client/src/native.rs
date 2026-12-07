@@ -123,8 +123,12 @@ const SIG_QR_POPUP: &str = "4C 8B DC 55 57 49 8D AB C8 F7 FF FF";
 pub const STYLE_TAB_TEXT: usize = 0x1236c;
 /// Label style of the player menu tabs (0x11cec before build 27093864).
 pub const STYLE_TOP_TAB: usize = 0x12314;
-/// Title style of the QR popup (0x10bbc before build 27093864).
+/// Title style of the QR popup (0x10bbc before build 27093864); also the game's most used
+/// text style. Styles are 0x58 bytes apart.
 pub const STYLE_TITLE: usize = 0x111e4;
+/// Body text in mixed case, as the game's descriptions use it (the tab styles are capitals).
+/// Picked by screenshots of the candidates the text constructor's callers pass.
+pub const STYLE_TEXT: usize = 0x11294;
 /// Layer kinds (z-order): the HUD passes 5, the chest screen 6, popups above menus 0x1d.
 pub const LAYER_HUD: u32 = 5;
 pub const LAYER_POPUP: u32 = 0x1d;
