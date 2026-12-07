@@ -380,6 +380,10 @@ impl Ascension {
         let s = &self.settings;
         content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), a.level * s.paragon_per_level) });
         content.push(Node::Text { text: "Spend them here, or on the Paragon tab of the SKILLS page. The Paragon tile of a Flame altar takes ranks back for Runes.".into() });
+        if a.summons().0 {
+            content.push(Node::Row { children: vec![Node::Button { id: "dismiss".into(), label: "Send your servants away".into() }] });
+            content.push(Node::Text { text: "Undying servants also leave while you sleep in a bed, and when you leave them far behind.".into() });
+        }
         for branch in Branch::ALL {
             content.push(Node::Separator);
             content.push(Node::Heading { text: branch.name().into() });
@@ -575,6 +579,15 @@ impl Mod for Ascension {
         match (node.as_str(), &event, account) {
             ("open", Event::Menu, _) => {}
             ("tabs", Event::Click { index: Some(i) }, _) => tab = Tab::ALL.get(*i as usize).copied().unwrap_or(tab),
+            ("dismiss", Event::Click { .. }, _) => {
+                if let Some(p) = player {
+                    let gone = self.summons.dismiss(&host.world(), p);
+                    log!("ascension: player {p} sent {gone} servant(s) away");
+                    let text = if gone == 0 { "No undying servants nearby." } else { "Your servants return to their graves." };
+                    host.send(client, &ToClient::Notify { owner: ID.into(), text: text.into() }.to_message());
+                }
+                return;
+            }
             ("reset", Event::Click { .. }, Some(account)) => {
                 self.accounts.entry(account).or_default().reset();
                 self.dirty = true;
@@ -641,12 +654,20 @@ impl Mod for Ascension {
                 notes.extend(self.client_of(player).map(|c| (c, text)));
             }
             let (permanent, levels) = a.summons();
+            if summons::sleeping(&world, player) && self.summons.has_undying(player) {
+                let gone = self.summons.dismiss(&world, player);
+                log!("ascension: player {player} sleeps, {gone} servant(s) sent away");
+                notes.extend(self.client_of(player).map(|c| (c, "Your servants return to their graves while you sleep.".to_string())));
+            }
             if self.ticks % SUMMONS_EVERY == 0 {
                 let changed = self.summons.update(&world, player, &players, permanent, levels);
                 if changed > 0 {
                     log!("ascension: {changed} summon(s) of player {player} changed (permanent {permanent}, +{levels} levels)");
                 }
             }
+        }
+        for master in self.summons.left_behind(&world, &players) {
+            notes.extend(self.client_of(master).map(|c| (c, "Your servants were left behind and return to their graves.".to_string())));
         }
         self.loot(&world);
         // the Paragon tree goes out once a client's account is known, before its tab is opened

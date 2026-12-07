@@ -142,6 +142,14 @@ hook on the animation speed: see Ideas.
   `EnemyScaling` does the rest as for any enemy. Open: whether `preventDestroy` also keeps
   the spell's pool from replacing the oldest skeleton (more skeletons than
   `MaxSkeletonSpellCount`), and whether owner and pool are stored per entity (logged once).
+  Undying servants are sent away by putting `endOfLife` back to when they came and
+  clearing `preventDestroy`, so the game removes them as it removes any summon whose time
+  is up: when their master sleeps in a bed (`Actor.currentState` bit 11, `Sleeping`), is
+  offline or more than 100 m away, presses "Send your servants away" on the Paragon tab of
+  the Ascension window, or takes Undying back. `LifeTime` is saved with the world and no
+  summon template sets `preventDestroy`, so one that has it but that the mod does not know
+  (it unloaded, the server restarted, the mod reloaded) was left behind and is sent away
+  too.
 - **Cheat death** (`cheat_death.rs`): the game has no "cannot die" flag and no death-save
   effect, so the core gained one (`World::set_death_guard`, host v13, feature `death`): the
   game decides death in one system (health below 1, unless Spawning, sets Dead and raises
@@ -196,7 +204,7 @@ That gives each slot's normal value and scale. Then check what a player notices,
 | draw | critical hits at range, weak spot damage |
 | cast | mana cost of a spell; Blizzard and Fireball cast normally |
 | necromancer | the number of skeletons a skeleton spell keeps alive |
-| undying, bonelord | skeletons stay past 60 s; their level above their heads |
+| undying, bonelord | skeletons stay past 60 s; their level above their heads; they leave when you sleep in a bed, run 100 m away or press "Send your servants away" |
 | feather | a jump from 10 to 20 m, the log line of the first fall |
 | breath | the breath bar under water |
 | toughness, bulwark, ward | health and armour on the character screen |

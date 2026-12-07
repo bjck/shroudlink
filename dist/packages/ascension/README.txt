@@ -10,7 +10,9 @@ in four branches:
   Defender  health, armour, regeneration, parrying, healing, and cheating death: a blow
             that would kill you leaves you at 30 % health, once every few minutes
   Fighter   weapon masteries, critical hits, cheaper spells, and an army of the dead:
-            more skeletons that stay until slain and fight above your level
+            more skeletons that stay until slain and fight above your level (they go
+            back to their graves when you sleep in a bed, leave them far behind, or
+            press "Send your servants away" on the Paragon tab of the Ascension window)
 
 Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
 Dexterity or Intelligence). At Ascension 100 you can fill about half the Paragon tree;
