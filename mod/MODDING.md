@@ -73,7 +73,11 @@ A mod can:
   altar), with the mod's title and description. Choosing it opens the game's sub-page with
   the tile's title as header and the mod's window `id` as the page, and sends a `ui_event`
   (window = `id`, node `open`, event `menu`) so the mod can send that window; Esc goes back
-  to the altar menu (`closed`). The window is not listed on the MODS page.
+  to the altar menu (`closed`). The window is not listed on the MODS page. From that page
+  `ReskillTree { owner, id }` shows the mod's skill tree in the game's Reskill tree screen
+  (as Reskill's "Modify Skill Tree…" does, titled with the tile's title): the game's refund
+  key there (F, "Downgrade") on a node comes back as `ui_event` with `window` = the tree id,
+  `node` = the node id and the event `unlearn`; Back returns to the page.
   `mods/ascension` takes Paragon ranks back there, laid out like the game's Reskill page.
 - players can switch a mod off in their addon (the [X] in the MODS page list, since 0.5.0):
   the addon then hides that mod's windows, backpack rows, HUD panels and messages and slot

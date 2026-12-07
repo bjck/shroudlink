@@ -138,8 +138,6 @@ pub struct Ascension {
     cheat_death: CheatDeath,
     /// player -> the Rested slot as last seen: logged when it changes, to check Home comforts
     rested: HashMap<u32, f64>,
-    /// clients with the Paragon page of the Flame altar open, and what it shows
-    altar_views: HashMap<u64, altar::View>,
 }
 
 impl Ascension {
@@ -325,48 +323,41 @@ impl Ascension {
         ToClient::Open { owner: ID.into(), window: Window { id: WINDOW.into(), title: "Ascension".into(), content } }
     }
 
-    /// A click on the Paragon page of the Flame altar (`altar::page`).
-    fn altar_event(&mut self, host: &mut Host, client: u64, node: &str, event: &Event) {
-        if matches!(event, Event::Closed) {
-            self.altar_views.remove(&client);
-            return;
-        }
+    /// The Paragon page of the Flame altar (`altar::page`) and the refund key in the Paragon
+    /// tree it opens.
+    fn altar_event(&mut self, host: &mut Host, client: u64, action: altar::Action) {
         let world = host.world();
         let Some(player) = world.player_of(client) else { return };
         let Some(key) = world.player_account(player) else { return };
-        let Some(action) = altar::action(node) else { return };
-        let mut view = self.altar_views.get(&client).copied().unwrap_or_default();
+        self.players.insert(client, player);
         let mut note = None;
         let s = &self.settings;
-        match action {
-            altar::Action::Show(v) => view = v,
-            altar::Action::RefundAll | altar::Action::Unlearn(_) => {
-                let a = self.accounts.entry(key).or_default();
-                let mut after = a.clone();
-                let (possible, cost) = match action {
-                    altar::Action::Unlearn(i) => (after.unlearn(i), altar::unlearn_cost(i, s)),
-                    _ => {
-                        after.reset_paragon();
-                        (a.paragon_ranks() > 0, altar::reset_cost(a, s))
-                    }
-                };
-                if !at_altar(&world, player) {
-                    note = Some("Stand at a Flame altar to take Paragon ranks back.".to_string());
-                } else if !possible {
-                    note = Some(match action {
-                        altar::Action::Unlearn(i) => format!("{} keeps its last rank: another skill needs it.", SKILLS[i].name),
-                        _ => "No Paragon ranks to take back.".into(),
-                    });
-                } else if !altar::Runes::find(&world, player, s.refund_item).pay(&world, player, s.refund_item, cost) {
-                    note = Some(format!("Taking that back costs {}, from your backpack or the base's storage.", altar::runes_text(cost)));
-                } else {
-                    log!("ascension: player {player} paid {}: {action:?}", altar::runes_text(cost));
-                    *a = after;
-                    self.dirty = true;
+        if let altar::Action::RefundAll | altar::Action::Unlearn(_) = action {
+            let a = self.accounts.entry(key).or_default();
+            let mut after = a.clone();
+            let (possible, cost) = match action {
+                altar::Action::Unlearn(i) => (after.unlearn(i), altar::unlearn_cost(i, s)),
+                _ => {
+                    after.reset_paragon();
+                    (a.paragon_ranks() > 0, altar::reset_cost(a, s))
                 }
+            };
+            if !at_altar(&world, player) {
+                note = Some("Stand at a Flame altar to take Paragon ranks back.".to_string());
+            } else if !possible {
+                note = Some(match action {
+                    altar::Action::Unlearn(i) if a.paragon[i] == 0 => format!("{} has no rank to take back.", SKILLS[i].name),
+                    altar::Action::Unlearn(i) => format!("{} keeps its last rank: another skill needs it.", SKILLS[i].name),
+                    _ => "No Paragon ranks to take back.".into(),
+                });
+            } else if !altar::Runes::find(&world, player, s.refund_item).pay(&world, player, s.refund_item, cost) {
+                note = Some(format!("Taking that back costs {}, from your backpack or the base's storage.", altar::runes_text(cost)));
+            } else {
+                log!("ascension: player {player} paid {}: {action:?}", altar::runes_text(cost));
+                *a = after;
+                self.dirty = true;
             }
         }
-        self.altar_views.insert(client, view);
         if self.dirty {
             let weapons = self.weapons(&world, player);
             if self.sync(&world, player, key, weapons) {
@@ -374,7 +365,7 @@ impl Ascension {
             }
         }
         let runes = altar::Runes::find(&world, player, self.settings.refund_item).total();
-        let page = self.accounts.get(&key).map(|a| altar::page(a, &self.settings, runes, view));
+        let page = self.accounts.get(&key).map(|a| altar::page(a, &self.settings, runes));
         drop(world);
         if let Some(page) = page {
             host.send(client, &page.to_message());
@@ -383,6 +374,9 @@ impl Ascension {
             host.send(client, &ToClient::Notify { owner: ID.into(), text }.to_message());
         }
         self.send_tree(host, client);
+        if action == altar::Action::ModifyTree {
+            host.send(client, &ToClient::ReskillTree { owner: ID.into(), id: TREE.into() }.to_message());
+        }
     }
 
     fn header(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
@@ -653,7 +647,6 @@ impl Mod for Ascension {
         self.clients.retain(|&c| c != client);
         self.trees_sent.retain(|&c| c != client);
         self.open.remove(&client);
-        self.altar_views.remove(&client);
         if let Some(player) = self.players.remove(&client) {
             self.applied.remove(&player);
             self.fall.forget(player);
@@ -667,7 +660,15 @@ impl Mod for Ascension {
     fn on_message(&mut self, host: &mut Host, client: u64, message: &Value) {
         let Some(UiEvent { window, node, event }) = UiEvent::from_message(message) else { return };
         if window == altar::PAGE {
-            self.altar_event(host, client, &node, &event);
+            if let Some(action) = altar::action(&node).filter(|_| matches!(event, Event::Click { .. } | Event::Menu)) {
+                self.altar_event(host, client, action);
+            }
+            return;
+        }
+        if window == TREE && matches!(event, Event::Unlearn) {
+            if let Some(action) = altar::tree_unlearn(&node) {
+                self.altar_event(host, client, action);
+            }
             return;
         }
         if matches!(event, Event::Closed) {

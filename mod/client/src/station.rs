@@ -10,6 +10,12 @@
 //! after it. Choosing it opens the Reskill screen with the mod's page in place of the
 //! game's: the Reskill page builder (`FUN_7ff7b5fa1040()`) draws the mod's window then,
 //! and the screen title (the Reskill tile's text) reads the tile's title.
+//!
+//! From that page a mod can show its own skill tree in the Reskill tree screen
+//! (`ToClient::ReskillTree`, `HudScreenType::SkillTreeRespec`): the altar menu draws the
+//! SKILLS page there in its reskill mode (`FUN_7ff7b5fe3600(1, 1)`), and `skilltree.rs` swaps
+//! the mod's tree in as it does on the SKILLS page. The screen is pushed from the page's
+//! next frame, since screens open only while the UI builds a frame.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -32,6 +38,8 @@ const SIG_TILE_END: &str = "40 55 56 48 83 EC 28 48 83 79 08 00";
 
 /// `HudScreenType::AltarReskill`.
 const SCREEN_RESKILL: u8 = 0x10;
+/// `HudScreenType::SkillTreeRespec`: the Reskill tree ("Modify Skill Tree…").
+const SCREEN_TREE: u8 = 0xb;
 /// The Reskill tile's main text in the theme (`game_ui + 0xc8`): the flame altar's
 /// `FbUiLocaMenuFlameAltar` sits at +0x9750 (client 27093864), `tileRespecMainText` at
 /// +0x1f0 in it. A 16 byte text link; its key is FNV-1a 32 over those bytes.
@@ -70,9 +78,17 @@ struct State {
     tiles: Vec<Tile>,
     /// the tile whose page the Reskill screen shows now (None: the game's own page)
     active: Option<Tile>,
+    /// the mod tree (owner, id) the Reskill tree screen shows, opened from the tile's page
+    tree: Option<(String, String)>,
+    /// the tree screen is to be pushed on the page's next frame
+    open_tree: bool,
+    /// the tree screen showed the tree: back on the page, it is done
+    tree_shown: bool,
+    /// the Reskill tile's text in the player's language, as the altar menu last showed it
+    reskill_text: Option<String>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { tiles: Vec::new(), active: None });
+static STATE: Mutex<State> = Mutex::new(State { tiles: Vec::new(), active: None, tree: None, open_tree: false, tree_shown: false, reskill_text: None });
 
 pub fn install(module: &Module, game_ui: usize) -> Result<(), String> {
     let find = |sig: &str| module.find(sig);
@@ -116,6 +132,29 @@ pub fn is_page(owner: &str, id: &str) -> bool {
     STATE.lock().is_ok_and(|s| s.tiles.iter().any(|t| t.owner == owner && t.id == id))
 }
 
+/// A mod asks to show its tree `id` in the Reskill tree screen (from its tile's page).
+pub fn open_tree(owner: &str, id: &str) {
+    let mut s = STATE.lock().unwrap();
+    if s.active.as_ref().is_some_and(|t| t.owner == owner) {
+        log!("station: {owner} shows its tree '{id}' in the reskill tree");
+        s.tree = Some((owner.to_owned(), id.to_owned()));
+        s.open_tree = true;
+        s.tree_shown = false;
+    }
+}
+
+/// The mod tree the Reskill tree screen shows now, if one does. Never blocks.
+pub fn reskill_tree() -> Option<(String, String)> {
+    let on_tree = native::api().is_some_and(|api| unsafe { api.screen() } == SCREEN_TREE);
+    if !on_tree {
+        return None;
+    }
+    let mut s = STATE.try_lock().ok()?;
+    let tree = s.tree.clone()?;
+    s.tree_shown = true;
+    Some(tree)
+}
+
 fn fnv1a32(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
@@ -139,15 +178,44 @@ unsafe fn str_of(text: *const UiStr) -> String {
 /// game may hold a text it looked up until the frame is drawn.
 static TITLES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
-/// The title the Reskill screen shows instead of the game's, while a tile's page is open.
-/// Called from the text lookup (`skilltree::loca_hook`); never blocks.
+/// The title the Reskill screens show instead of the game's, while a tile's page (or the
+/// tree it opened) is open. Called from the text lookup (`skilltree::loca_hook`); never
+/// blocks.
 pub fn text_override(key: u32) -> Option<&'static str> {
     let h = HOOKS.get()?;
-    let title = STATE.try_lock().ok()?.active.as_ref()?.title.clone();
-    let on_page = native::api().is_some_and(|api| unsafe { api.screen() } == SCREEN_RESKILL);
+    let (title, tree) = {
+        let s = STATE.try_lock().ok()?;
+        (s.active.as_ref()?.title.clone(), s.tree.is_some())
+    };
+    let screen = native::api().map_or(0, |api| unsafe { api.screen() });
+    let on_page = screen == SCREEN_RESKILL || (tree && screen == SCREEN_TREE);
     if !on_page || unsafe { reskill_key(h.game_ui) } != Some(key) {
         return None;
     }
+    let mut titles = TITLES.try_lock().ok()?;
+    if let Some(&t) = titles.iter().find(|&&t| t == title) {
+        return Some(t);
+    }
+    let t: &'static str = Box::leak(title.into_boxed_str());
+    titles.push(t);
+    Some(t)
+}
+
+/// The Reskill tree screen's title (its own text key, the same word as the tile) reads the
+/// tile's title while it shows a mod tree. `text` is what the lookup found; never blocks.
+pub unsafe fn retitle(text: *const UiStr) -> Option<&'static str> {
+    if native::api().map_or(0, |api| api.screen()) != SCREEN_TREE {
+        return None;
+    }
+    let title = {
+        let s = STATE.try_lock().ok()?;
+        s.tree.as_ref()?;
+        let reskill = s.reskill_text.as_ref()?;
+        if !str_of(text).eq_ignore_ascii_case(reskill) {
+            return None;
+        }
+        s.active.as_ref()?.title.clone()
+    };
     let mut titles = TITLES.try_lock().ok()?;
     if let Some(&t) = titles.iter().find(|&&t| t == title) {
         return Some(t);
@@ -169,9 +237,15 @@ unsafe extern "system" fn tile_hook(tile: *mut u8, flag: u8) -> u8 {
         }
         // tiles are drawn on the altar's first screen only: no mod page is open now
         s.active = None;
+        s.tree = None;
         s.tiles.clone()
     };
     let Some(reskill) = native::text_of(key) else { return clicked };
+    if let Ok(mut s) = STATE.try_lock() {
+        if s.reskill_text.as_deref() != Some(reskill.as_str()) {
+            s.reskill_text = Some(reskill.clone());
+        }
+    }
     if str_of(tile.add(TILE_TEXT) as *const UiStr) != reskill {
         return clicked;
     }
@@ -199,11 +273,22 @@ unsafe extern "system" fn tile_hook(tile: *mut u8, flag: u8) -> u8 {
 
 unsafe extern "system" fn page_hook() {
     let h = HOOKS.get().unwrap();
-    let active = STATE.lock().ok().and_then(|s| s.active.clone());
+    let (active, open_tree) = {
+        let Ok(mut s) = STATE.lock() else { return h.page.call() };
+        let open_tree = std::mem::take(&mut s.open_tree);
+        if !open_tree && std::mem::take(&mut s.tree_shown) {
+            // back from the tree screen
+            s.tree = None;
+        }
+        (s.active.clone(), open_tree)
+    };
     let (Some(tile), Some(api)) = (active, native::api()) else {
         h.page.call();
         return;
     };
+    if open_tree {
+        (h.open_screen)(*(h.game_ui as *const usize), SCREEN_TREE);
+    }
     crate::ui::draw_station_page(api, &tile.owner, &tile.id);
 }
 

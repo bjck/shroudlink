@@ -204,6 +204,11 @@ pub fn tree_tab_open() -> bool {
 }
 
 fn shown_tree_key() -> Option<(String, String)> {
+    // the altar's Reskill tree, opened from a mod's tile page
+    if let Some((owner, id)) = crate::station::reskill_tree() {
+        let ui = UI.lock().unwrap();
+        return ui.trees.iter().any(|t| t.0 == owner && t.1 == id).then_some((owner, id));
+    }
     if !mods_page_open() {
         return None;
     }
@@ -403,6 +408,10 @@ fn handle(message: &Value) {
             } else {
                 log!("ui: {owner} wants a tile at the unknown station '{station}'");
             }
+        }
+        ToClient::ReskillTree { owner, id } => {
+            drop(ui);
+            crate::station::open_tree(&owner, &id);
         }
         ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {

@@ -212,6 +212,12 @@ pub enum ToClient {
         #[serde(default)]
         description: String,
     },
+    /// Shows the owner's skill tree `id` in the station's own reskill tree screen (the game's
+    /// Reskill "Modify Skill Tree…"), from the page of the owner's station tile; Back returns
+    /// to that page. There the game's refund input on a node with a rank comes back as
+    /// `ui_event` with `window` = the tree id, `node` = the node id and `unlearn`; investing
+    /// still comes back as a click. Ignored when the owner's tile page is not open.
+    ReskillTree { owner: String, id: String },
 }
 
 /// `ToClient::StationTile::station` of the Flame altar's menu.
@@ -255,6 +261,8 @@ pub enum Event {
     Menu,
     /// The player closed the window.
     Closed,
+    /// The player took a rank of a skill tree node back (`ToClient::ReskillTree`).
+    Unlearn,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

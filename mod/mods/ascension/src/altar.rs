@@ -11,15 +11,6 @@ use crate::ID;
 /// The tile's id, and the window id of its page.
 pub const PAGE: &str = "altar";
 
-/// What the page shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Overview,
-    /// every learned skill with a button that takes one rank back
-    Modify,
-}
-
 pub fn tile() -> ToClient {
     ToClient::StationTile {
         owner: ID.into(),
@@ -99,56 +90,40 @@ pub fn reset_cost(a: &Account, s: &Settings) -> u32 {
     a.paragon_spent() * s.refund_point_cost
 }
 
-pub fn page(a: &Account, s: &Settings, runes: u32, view: View) -> ToClient {
-    let mut content = vec![
+pub fn page(a: &Account, s: &Settings, runes: u32) -> ToClient {
+    let have = format!("{runes} in your backpack and the base's storage");
+    let content = vec![
         Node::Text { text: format!("Available Paragon points: {}", a.paragon_unspent(s)) },
         Node::Text { text: format!("Refundable Paragon points: {}", a.paragon_spent()) },
         Node::Separator,
+        Node::Heading { text: "INDIVIDUAL NODES".into() },
+        Node::Text { text: format!("Cost: {} per Paragon point, {have}", runes_text(s.refund_point_cost)) },
+        Node::Row {
+            children: vec![
+                Node::ItemGrid { id: "rank_cost".into(), columns: 1, items: vec![Item { id: s.refund_item, count: s.refund_point_cost }] },
+                Node::Button { id: "modify".into(), label: "Modify Skill Tree...".into() },
+            ],
+        },
+        Node::Separator,
+        Node::Heading { text: "FULL RESET".into() },
+        Node::Text { text: format!("Cost: {}, {have}", runes_text(reset_cost(a, s))) },
+        Node::Row {
+            children: vec![
+                Node::ItemGrid { id: "all_cost".into(), columns: 1, items: vec![Item { id: s.refund_item, count: reset_cost(a, s) }] },
+                Node::Button { id: "refund_all".into(), label: "Refund all".into() },
+            ],
+        },
     ];
-    match view {
-        View::Overview => {
-            content.push(Node::Heading { text: "INDIVIDUAL NODES".into() });
-            content.push(Node::Text { text: format!("Cost: {} per Paragon point, {runes} in your backpack and the base's storage", runes_text(s.refund_point_cost)) });
-            content.push(Node::Row {
-                children: vec![
-                    Node::ItemGrid { id: "rank_cost".into(), columns: 1, items: vec![Item { id: s.refund_item, count: s.refund_point_cost }] },
-                    Node::Button { id: "modify".into(), label: "Modify Skill Tree...".into() },
-                ],
-            });
-            content.push(Node::Separator);
-            content.push(Node::Heading { text: "FULL RESET".into() });
-            content.push(Node::Text { text: format!("Cost: {}, {runes} in your backpack and the base's storage", runes_text(reset_cost(a, s))) });
-            content.push(Node::Row {
-                children: vec![
-                    Node::ItemGrid { id: "all_cost".into(), columns: 1, items: vec![Item { id: s.refund_item, count: reset_cost(a, s) }] },
-                    Node::Button { id: "refund_all".into(), label: "Refund all".into() },
-                ],
-            });
-        }
-        View::Modify => {
-            content.push(Node::Row { children: vec![Node::Button { id: "back".into(), label: "Back".into() }] });
-            content.push(Node::Text { text: format!("A rank taken back costs {} per Paragon point it gave back ({runes} in your backpack and the base's storage). A skill another one needs keeps its last rank.", runes_text(s.refund_point_cost)) });
-            let learned: Vec<_> = SKILLS.iter().zip(a.paragon).enumerate().filter(|(_, (_, r))| *r > 0).collect();
-            if learned.is_empty() {
-                content.push(Node::Text { text: "No Paragon ranks learned.".into() });
-            }
-            for (i, (skill, rank)) in learned {
-                content.push(Node::Row {
-                    children: vec![
-                        Node::Button { id: format!("unlearn:{}", skill.key), label: "-1".into() },
-                        Node::Text { text: format!("{}  {rank}/{}  ({})", skill.name, skill.max_rank, runes_text(unlearn_cost(i, s))) },
-                    ],
-                });
-            }
-        }
-    }
     ToClient::Open { owner: ID.into(), window: Window { id: PAGE.into(), title: "Take Paragon ranks back".into(), content } }
 }
 
-/// What a click on the page asks for.
-#[derive(Debug, PartialEq, Eq)]
+/// What a click on the page, or the refund key in the Paragon tree, asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    Show(View),
+    /// the page opened: show it
+    Show,
+    /// show the Paragon tree in the altar's reskill tree screen
+    ModifyTree,
     RefundAll,
     /// one rank of `SKILLS[i]`
     Unlearn(usize),
@@ -156,11 +131,16 @@ pub enum Action {
 
 pub fn action(node: &str) -> Option<Action> {
     match node {
-        "open" | "back" => Some(Action::Show(View::Overview)),
-        "modify" => Some(Action::Show(View::Modify)),
+        "open" => Some(Action::Show),
+        "modify" => Some(Action::ModifyTree),
         "refund_all" => Some(Action::RefundAll),
-        _ => node.strip_prefix("unlearn:").and_then(|k| SKILLS.iter().position(|s| s.key == k)).map(Action::Unlearn),
+        _ => None,
     }
+}
+
+/// The refund key on a node of the Paragon tree.
+pub fn tree_unlearn(node: &str) -> Option<Action> {
+    SKILLS.iter().position(|s| s.key == node).map(Action::Unlearn)
 }
 
 #[cfg(test)]
@@ -169,18 +149,20 @@ mod tests {
 
     #[test]
     fn clicks_map_to_actions() {
-        assert_eq!(action("modify"), Some(Action::Show(View::Modify)));
-        assert_eq!(action("unlearn:glide"), Some(Action::Unlearn(SKILLS.iter().position(|s| s.key == "glide").unwrap())));
-        assert_eq!(action("unlearn:nope"), None);
+        assert_eq!(action("modify"), Some(Action::ModifyTree));
+        assert_eq!(action("refund_all"), Some(Action::RefundAll));
+        assert_eq!(tree_unlearn("glide"), Some(Action::Unlearn(SKILLS.iter().position(|s| s.key == "glide").unwrap())));
+        assert_eq!(tree_unlearn("nope"), None);
     }
 
     #[test]
-    fn the_modify_view_lists_learned_skills() {
+    fn costs_follow_paragon_points() {
         let s = Settings::default();
-        let mut a = Account { level: 3, ..Account::default() };
-        assert!(a.learn(SKILLS.iter().position(|k| k.key == "mining").unwrap(), &s));
-        let ToClient::Open { window, .. } = page(&a, &s, 5, View::Modify) else { panic!() };
-        let buttons = window.content.iter().filter(|n| matches!(n, Node::Row { children } if matches!(&children[0], Node::Button { id, .. } if id == "unlearn:mining"))).count();
-        assert_eq!(buttons, 1);
+        let mut a = Account { level: 10, ..Account::default() };
+        let mining = SKILLS.iter().position(|k| k.key == "mining").unwrap();
+        let treasure = SKILLS.iter().position(|k| k.key == "treasure").unwrap();
+        assert!(a.learn(mining, &s) && a.learn(treasure, &s));
+        assert_eq!(unlearn_cost(treasure, &s), SKILLS[treasure].cost);
+        assert_eq!(reset_cost(&a, &s), SKILLS[mining].cost + SKILLS[treasure].cost);
     }
 }

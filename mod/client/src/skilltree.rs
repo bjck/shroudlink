@@ -15,7 +15,9 @@
 //! module owns; when the game's tree is shown again it rebuilds the game's lists with the
 //! page's own builder. Texts come through a detour on the text lookup (`FUN_7ff7ee610f20`)
 //! for keys of mod nodes. The invest key on a mod node (`FUN_7ff7ee85c870(entry, flag)`,
-//! which would queue the game's unlock) becomes a `ui_event` click for the mod instead.
+//! which would queue the game's unlock) becomes a `ui_event` click for the mod instead; in
+//! the altar's reskill tree (the page's mode 1, the function's flag) its refund key (input
+//! 2, which would queue the game's unlearn) becomes an `unlearn` event.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -399,11 +401,15 @@ unsafe extern "system" fn unlock_hook(entry: *mut u8, flag: u64) {
         })
     };
     match target {
-        // a mod node: the invest key goes to the mod, never to the game's unlock
+        // a mod node: the invest key goes to the mod, never to the game's unlock; in the
+        // reskill tree (`flag`) the refund key too, which the game checks second (input 2)
         Some((owner, tree, node)) => {
             if (hooks.input)(1, 1) & 0xff != 0 {
                 log!("skill trees: {owner} '{tree}': invest in {node}");
                 crate::link::send(UiEvent { window: tree, node, event: Event::Click { index: None } }.to_message(&owner));
+            } else if flag & 0xff != 0 && (hooks.input)(2, 1) & 0xff != 0 {
+                log!("skill trees: {owner} '{tree}': take {node} back");
+                crate::link::send(UiEvent { window: tree, node, event: Event::Unlearn }.to_message(&owner));
             }
         }
         None => hooks.unlock.call(entry, flag),
@@ -422,5 +428,9 @@ unsafe extern "system" fn loca_hook(out: *mut UiStr, key: u32) -> *mut UiStr {
             return out;
         }
     }
-    hooks.loca.call(out, key)
+    let out = hooks.loca.call(out, key);
+    if let Some(text) = crate::station::retitle(out) {
+        *out = UiStr::hashed(text);
+    }
+    out
 }
