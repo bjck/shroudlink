@@ -91,7 +91,14 @@ struct Applied {
     /// slot id -> (amount added, the slot right after the last look: a drop by exactly the
     /// amount is a rebuild)
     slots: HashMap<u32, (f64, f64)>,
+    /// slot id -> (rebuilds seen, when the first of them was): a slot the game keeps
+    /// rebuilding is one it sets itself (Comfort, from the shelter around the player)
+    rebuilds: HashMap<u32, (u32, std::time::Instant)>,
 }
+
+/// rebuilds within `REBUILD_WINDOW` after which a slot is left to the game
+const REBUILDS_GIVE_UP: u32 = 3;
+const REBUILD_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-3 * a.abs().max(b.abs()).max(1.0)
@@ -149,7 +156,7 @@ impl Ascension {
                     .flatten()
                     .filter_map(|s| Some((s[0].as_u64()? as u32, (s[1].as_f64()?, s[2].as_f64().unwrap_or(f64::NAN)))))
                     .collect();
-                self.applied.insert(entity as u32, Applied { account, slots });
+                self.applied.insert(entity as u32, Applied { account, slots, rebuilds: HashMap::new() });
             }
         }
         log!("ascension: {} account(s), {} player(s) with points this run", self.accounts.len(), self.applied.len());
@@ -198,9 +205,9 @@ impl Ascension {
             }
             by_slot
         });
-        let entry = self.applied.entry(player).or_insert_with(|| Applied { account, slots: HashMap::new() });
+        let entry = self.applied.entry(player).or_insert_with(|| Applied { account, slots: HashMap::new(), rebuilds: HashMap::new() });
         if entry.account != account {
-            *entry = Applied { account, slots: HashMap::new() };
+            *entry = Applied { account, slots: HashMap::new(), rebuilds: HashMap::new() };
         }
         // slots the account no longer adds to are taken back too
         let mut ids: Vec<u32> = wanted.iter().map(|w| w.0).collect();
@@ -212,9 +219,22 @@ impl Ascension {
             let Some(current) = world.attribute(player, id) else { continue };
             let (mut added, seen) = entry.slots.get(&id).copied().unwrap_or((0.0, f64::NAN));
             // the game rebuilt the slot (a spawn): what we added is gone
+            if entry.rebuilds.get(&id).is_some_and(|r| r.0 >= REBUILDS_GIVE_UP) {
+                continue;
+            }
             if added != 0.0 && seen.is_finite() && same(current, seen - added) {
-                log!("ascension: player {player}: slot {id:#010x} was rebuilt, adding {added} again");
                 added = 0.0;
+                let r = entry.rebuilds.entry(id).or_insert((0, std::time::Instant::now()));
+                if r.1.elapsed() > REBUILD_WINDOW {
+                    *r = (0, std::time::Instant::now());
+                }
+                r.0 += 1;
+                if r.0 >= REBUILDS_GIVE_UP {
+                    log!("ascension: player {player}: the game keeps setting {} itself ({} rebuilds within {} s): left alone", attr::name_of(id).unwrap_or("?"), r.0, REBUILD_WINDOW.as_secs());
+                    entry.slots.remove(&id);
+                    continue;
+                }
+                log!("ascension: player {player}: slot {id:#010x} was rebuilt, adding {want} again");
             }
             let mut written = false;
             if want != added && world.set_attribute(player, id, current + want - added) {

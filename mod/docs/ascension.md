@@ -173,7 +173,7 @@ their amounts per rank are whole numbers (the core rounds):
 | Slot | Type |
 |---|---|
 | `FogResistance_MaxAdder`, `Oxygen_MaxAdder`, `Stamina_Max_Adder` | s32 |
-| `FreezingResistance_Base`, `MaxSkeletonSpellCount`, `Comfort` | u32 |
+| `FreezingResistance_Base`, `MaxSkeletonSpellCount` | u32 |
 
 The skills' own amounts in the game (Airborne Architect and others) live in per-node
 config values of shared impact programs and were not decoded. The amounts here are first

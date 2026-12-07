@@ -188,7 +188,9 @@ pub const SKILLS: &[Skill] = &[
     skill(Survivor, (-38.0, 2), "fishing", "Angler", &[("FishingStrength_Adder", 0.1), ("FishingEndurance_Adder", 0.1)], 5, "+10 % fishing strength and endurance", 0).requires("mining"),
     skill(Survivor, (-24.0, 2), "treasure", "Treasure hunter", &[], 5, "Better loot for everyone around: 6 % fewer common, 8 % more epic and 12 % more legendary drops", 0).cost(2).requires("mining").treasure(),
     skill(Survivor, (-11.0, 1), "rested", "Well rested", &[("Rested_DurationMod", 0.1)], 5, "Rested lasts 10 % longer", 0x0883_621b), // Dessert Stomach
-    skill(Survivor, (-11.0, 2), "comfort", "Home comforts", &[("Comfort", 1.0)], 3, "+1 comfort wherever you rest", 0).cost(2).requires("rested"), // u32
+    // Comfort itself is set by the game from the shelter every second (no adder slot);
+    // Rested_MinDuration is 5 on a fresh player: minutes, as far as one value tells
+    skill(Survivor, (-11.0, 2), "comfort", "Home comforts", &[("Rested_MinDuration", 1.0)], 3, "Rested lasts at least 1 minute longer, wherever you rest", 0).cost(2).requires("rested"),
     skill(Survivor, (11.0, 1), "regen", "Second wind", &[("StaminaRechargeMod", 0.06)], 5, "6 % faster stamina regeneration", 0),
     skill(Survivor, (11.0, 2), "medic", "Field medic", &[("Revive_Delay_Mod", -0.1)], 5, "Reviving takes 10 % less time", 0x760e_a7fa).requires("regen"), // Life Essences
     skill(Survivor, (11.0, 3), "lifesaver", "Lifesaver", &[("Revive_Healing_Percentage", 0.05)], 5, "Friends you revive come back with 5 % more health", 0).requires("medic"),
