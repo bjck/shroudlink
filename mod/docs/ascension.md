@@ -16,7 +16,7 @@ The game ends at level 50. Ascension makes it endless, in three parts that feed 
 |---|---|---|
 | **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point; every 5th an attribute point and the next Torment level, so Ascension 100 reaches Torment 20 and about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon, Torment) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
-| **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back, in MODS > Ascension and with a skill reset at the Flame (`UnlearnSkillEvent`). | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
+| **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Free to take back in MODS > Ascension while standing at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m). The game's own skill reset at the Flame raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 | **Torment** | The difficulty, picked up to the Ascension level. From Torment 1 hostile enemies around the player are at least level 50 and stronger with every level; loot gets a higher item level and better rarity, Ascension XP a bonus. Torment 0 is the game as it is. | MODS > Ascension |
 
 The loop: play at the cap → Ascension levels → points make the character stronger and the
@@ -231,6 +231,13 @@ and whether `StaminaRechargeMod` (a root slot) survives the game's recompute.
 - **Auto-loot** of nearby drops, **item level past 55** (an EML data patch, phase 3).
 - Glider flight and the triple jump need hooks, like the updraft
   (`docs/research/locomotion.md`).
+- **Feather fall before Weightless** (user, 2026-12-07): one point in Weightless already
+  ends fall damage, and a path only needs a rank of the skill before it, so Feather fall's
+  4 ranks are wasted once Weightless is taken. Fold Weightless into Feather fall's last
+  rank, or make Weightless need Feather fall maxed.
+- **Paragon reset in the altar's own menu**: an addon building block that adds a mod entry
+  to the game's Flame altar menu (for now a button in MODS > Ascension that works at an
+  altar).
 
 ## Plans
 

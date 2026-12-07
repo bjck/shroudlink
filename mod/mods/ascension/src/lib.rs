@@ -81,8 +81,17 @@ impl Tab {
 }
 
 const WINDOW: &str = "main";
-/// seconds in which further `UnlearnSkillEvent`s belong to the same reset at the Flame
-const FLAME_RESET_SECONDS: u64 = 30;
+/// metres from a Flame altar within which Paragon ranks can be taken back
+const ALTAR_RADIUS: f64 = 10.0;
+/// `PlayerSpawnPoint.target` of a Flame altar (`PlayerSpawnType::Base`)
+const SPAWN_BASE: u8 = 2;
+
+/// Whether `player` stands at a Flame altar: every altar is a base's spawn point. (The
+/// game's own skill reset at the Flame raises no `UnlearnSkillEvent`, so it cannot take
+/// Paragon ranks back with it: measured 2026-12-07.)
+fn at_altar(world: &World, player: u32) -> bool {
+    world.entities_near(player, ALTAR_RADIUS, "PlayerSpawnPoint").into_iter().any(|e| world.field::<u8>(e, "PlayerSpawnPoint", "target") == Some(SPAWN_BASE))
+}
 
 /// What the mod added to one player entity in this server run.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,8 +135,8 @@ pub struct Ascension {
     fall: Fall,
     summons: Summons,
     cheat_death: CheatDeath,
-    /// players whose Paragon ranks came back at the Flame, and when
-    flame_resets: HashMap<u32, std::time::Instant>,
+    /// player -> the Rested slot as last seen: logged when it changes, to check Home comforts
+    rested: HashMap<u32, f64>,
 }
 
 impl Ascension {
@@ -368,7 +377,7 @@ impl Ascension {
             }
         }
         content.push(Node::Separator);
-        content.push(Node::Row { children: vec![Node::Button { id: "paragon_reset".into(), label: "Take all Paragon ranks back".into() }] });
+        content.push(Node::Row { children: vec![Node::Button { id: "paragon_reset".into(), label: "Take all Paragon ranks back (at a Flame altar)".into() }] });
     }
 
     /// Torment as a table: one row per level, clicked to choose it.
@@ -510,31 +519,6 @@ impl Ascension {
         }
     }
 
-    /// The player reset their skills at the Flame: their Paragon ranks come back as well.
-    fn flame_reset(&mut self, events: &Events, player: u32) {
-        let now = std::time::Instant::now();
-        if self.flame_resets.get(&player).is_some_and(|at| now.duration_since(*at).as_secs() < FLAME_RESET_SECONDS) {
-            return;
-        }
-        self.flame_resets.insert(player, now);
-        let world = events.world();
-        let Some(account) = world.player_account(player) else { return };
-        let Some(a) = self.accounts.get_mut(&account).filter(|a| a.paragon_spent() > 0) else { return };
-        a.reset_paragon();
-        log!("ascension: player {player} reset their skills at the Flame, Paragon ranks taken back");
-        self.dirty = true;
-        let weapons = self.weapons(&world, player);
-        self.sync(&world, player, account, weapons);
-        if let Some(client) = self.client_of(player) {
-            events.send(client, &ToClient::Notify { owner: ID.into(), text: "Your Paragon points came back with your skills.".into() }.to_message());
-            // the tree and the open window show the ranks again
-            self.trees_sent.retain(|&c| c != client);
-            if let Some(&tab) = self.open.get(&client) {
-                events.send(client, &self.window(&world, client, tab).to_message());
-            }
-        }
-    }
-
     fn refresh(&self, host: &mut Host) {
         for (&client, &tab) in &self.open {
             let window = self.window(&host.world(), client, tab);
@@ -554,18 +538,10 @@ impl Mod for Ascension {
     }
 
     fn game_events(&self) -> Vec<&'static str> {
-        vec!["XPGainedEvent", "UnlearnSkillEvent"]
+        vec!["XPGainedEvent"]
     }
 
     fn on_game_event(&mut self, events: &Events, event: &GameEvent) {
-        if event.name == "UnlearnSkillEvent" {
-            // playerEntityId +8 (reflection): a skill reset at the Flame unlearns the nodes
-            // one by one; the first of them takes the Paragon ranks back too
-            if let Some(player) = event.u32_at(8) {
-                self.flame_reset(events, player);
-            }
-            return;
-        }
         let Some(Known::XpGained { player, amount }) = event.known() else { return };
         let world = events.world();
         match (world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)) {
@@ -654,8 +630,13 @@ impl Mod for Ascension {
                 self.dirty = true;
             }
             ("paragon_reset", Event::Click { .. }, Some(account)) => {
-                self.accounts.entry(account).or_default().reset_paragon();
-                self.dirty = true;
+                if player.is_some_and(|p| at_altar(&host.world(), p)) {
+                    self.accounts.entry(account).or_default().reset_paragon();
+                    log!("ascension: player {player:?} took their Paragon ranks back at a Flame altar");
+                    self.dirty = true;
+                } else {
+                    host.send(client, &ToClient::Notify { owner: ID.into(), text: "Stand at a Flame altar to take your Paragon ranks back.".into() }.to_message());
+                }
             }
             ("reset", Event::Click { .. }, Some(account)) => {
                 self.accounts.entry(account).or_default().reset();
@@ -717,6 +698,9 @@ impl Mod for Ascension {
         for &player in &players {
             let Some((key, a)) = world.player_account(player).and_then(|k| Some((k, self.accounts.get(&k)?))) else { continue };
             self.fall.update(&world, player, a.fall());
+            if let Some(r) = world.attribute(player, attr::RESTED).filter(|&r| self.rested.insert(player, r) != Some(r)) {
+                log!("ascension: player {player}: Rested {r} (Rested_MinDuration {:?}, Rested_DurationMod {:?}, Comfort {:?})", world.attribute(player, attr::RESTED_MINDURATION), world.attribute(player, attr::RESTED_DURATIONMOD), world.attribute(player, attr::COMFORT));
+            }
             if let Some(text) = self.cheat_death.update(&world, player, key, a.death_save()) {
                 log!("ascension: player {player}: {text}");
                 notes.extend(self.client_of(player).map(|c| (c, text)));
