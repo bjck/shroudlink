@@ -179,7 +179,7 @@ pub const SKILLS: &[Skill] = &[
     // Explorer: the glider first
     skill(Explorer, (-11.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.06)], 5, "6 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
     skill(Explorer, (-11.0, 2), "updraft", "Updraft boost", &[], 2, "+2 updrafts per glide", 0xb81e_3dcc).cost(3).requires("glide").needs("Updraft").movement(0, 2).verified(), // Updraft; the addon applies it
-    skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "A used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(4).requires("updraft").recharge(20.0, 5.0), // Blink
+    skill(Explorer, (-11.0, 3), "endless", "Endless updraft", &[], 3, "A used extra updraft comes back while you glide: every 20 s, 15 s at rank 2, 10 s at rank 3", 0xc14d_4ff4).cost(4).requires("updraft").recharge(20.0, 5.0).verified(), // Blink
     skill(Explorer, (11.0, 1), "shroud", "Shroud walker", &[("FogResistance_MaxAdder", 60.0)], 5, "+60 s in the Shroud", 0x407f_0db5), // Veiled Vigor; s32
     // the last rank ends fall damage, so no rank before it is wasted
     skill(Explorer, (11.0, 2), "feather", "Feather fall", &[], 5, "Falls hurt as if they were 4 m shorter per rank (damage starts at 8 m, death at 16 m); the 5th rank ends fall damage", 0).requires("shroud").fall(4.0).fall_last(10_000.0),
@@ -221,9 +221,9 @@ pub const SKILLS: &[Skill] = &[
     skill(Fighter, (20.0, 2), "draw", "Sharpshooter", &[("CritChance_Adder_Ranged", 0.01), ("DamageModSkillShot_Adder", 0.06)], 5, "+1 % critical chance at range, +6 % weak spot damage", 0xbd80_4792).requires("bow"), // Multi Shot
     skill(Fighter, (32.0, 1), "magic", "Magic mastery", &[("WeaponCategoryDamageMod_Staff", 0.1), ("WeaponCategoryDamageMod_Wand", 0.1)], 5, "+10 % damage with staffs and wands", 0x6c18_dc03), // Radiant Aura
     skill(Fighter, (32.0, 2), "cast", "Spell efficiency", &[("ManaCostMod", -0.06)], 5, "Spells cost 6 % less mana", 0x4826_aafc).requires("magic"), // Wand Specialization
-    skill(Fighter, (32.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 3, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(3).requires("cast"), // Unity; u32
-    skill(Fighter, (26.0, 4), "undying", "Undying servants", &[], 1, "Your skeletons and the necromancy gems' servants stay until they are slain", 0).cost(5).requires("necromancer").summons(Summons::Permanent),
-    skill(Fighter, (38.0, 4), "bonelord", "Lord of bones", &[], 5, "Your servants fight 4 levels above your own", 0).cost(2).requires("necromancer").summons(Summons::Levels(4.0)),
+    skill(Fighter, (32.0, 3), "necromancer", "Necromancer", &[("MaxSkeletonSpellCount", 1.0)], 3, "+1 skeleton you can raise at once", 0xe887_d6dc).cost(3).requires("cast").verified(), // Unity; u32
+    skill(Fighter, (26.0, 4), "undying", "Undying servants", &[], 1, "Your skeletons and the necromancy gems' servants stay until they are slain", 0).cost(5).requires("necromancer").summons(Summons::Permanent).verified(),
+    skill(Fighter, (38.0, 4), "bonelord", "Lord of bones", &[], 5, "Your servants fight 4 levels above your own", 0).cost(2).requires("necromancer").summons(Summons::Levels(4.0)).verified(),
 ];
 
 /// The `X_Base` slot of each of [`STATS`]: what skill nodes raise.
