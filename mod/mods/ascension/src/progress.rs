@@ -267,9 +267,11 @@ pub struct Settings {
     pub points_per_level: u32,
     /// Ascension levels per attribute point (5: 20 points at Ascension 100)
     pub levels_per_attribute_point: u32,
-    /// the Ascension level at which the whole Paragon tree is paid for: points grow evenly
-    /// up to it (`paragon_points`) and on past it
-    pub paragon_full_at: u32,
+    /// the share of the Paragon tree a player can pay for at most (0.55: a little over half,
+    /// as the game's own tree at its level cap); 1.0 is the whole tree
+    pub paragon_share: f64,
+    /// the Ascension level that reaches that share: points come evenly up to it, none after
+    pub paragon_last_level: u32,
     /// points one attribute can take (the client shows primary attributes as one byte)
     pub max_points_per_attribute: u32,
     /// what taking Paragon ranks back at a Flame altar costs: the item (Runes, as the game's
@@ -289,7 +291,8 @@ impl Default for Settings {
             level_xp_max: 5000,
             points_per_level: 1,
             levels_per_attribute_point: 5,
-            paragon_full_at: 100,
+            paragon_share: 0.55,
+            paragon_last_level: 100,
             max_points_per_attribute: 100,
             refund_item: RUNES,
             refund_point_cost: 1,
@@ -298,10 +301,12 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Paragon points at an Ascension level: the whole tree at `paragon_full_at`, the same
-    /// share of it for every level before and after.
+    /// Paragon points at an Ascension level: `paragon_share` of the tree at
+    /// `paragon_last_level`, evenly before it, no more after it.
     pub fn paragon_points(&self, level: u32) -> u32 {
-        (level as u64 * TREE_COST as u64 / self.paragon_full_at.max(1) as u64).min(u32::MAX as u64) as u32
+        let last = self.paragon_last_level.max(1) as u64;
+        let budget = (TREE_COST as f64 * self.paragon_share.clamp(0.0, 1.0)).round() as u64;
+        (level.min(last as u32) as u64 * budget / last) as u32
     }
 
     pub fn from_json(v: &Value) -> Settings {
@@ -313,7 +318,8 @@ impl Settings {
             level_xp_max: v["level_xp_max"].as_u64().map_or(d.level_xp_max, |x| x.clamp(1, 100_000_000)),
             points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
             levels_per_attribute_point: v["levels_per_attribute_point"].as_u64().map_or(d.levels_per_attribute_point, |p| p.clamp(1, 100) as u32),
-            paragon_full_at: v["paragon_full_at"].as_u64().map_or(d.paragon_full_at, |l| l.clamp(1, 100_000) as u32),
+            paragon_share: v["paragon_share"].as_f64().filter(|s| s.is_finite()).map_or(d.paragon_share, |s| s.clamp(0.0, 1.0)),
+            paragon_last_level: v["paragon_last_level"].as_u64().map_or(d.paragon_last_level, |l| l.clamp(1, 100_000) as u32),
             max_points_per_attribute: v["max_points_per_attribute"].as_u64().map_or(d.max_points_per_attribute, |p| p.min(200) as u32),
             refund_item: v["refund_item"].as_u64().filter(|&i| i > 0 && i <= u32::MAX as u64).map_or(d.refund_item, |i| i as u32),
             refund_point_cost: v["refund_point_cost"].as_u64().map_or(d.refund_point_cost, |c| c.min(1000) as u32),
@@ -328,7 +334,8 @@ impl Settings {
             "level_xp_max": self.level_xp_max,
             "points_per_level": self.points_per_level,
             "levels_per_attribute_point": self.levels_per_attribute_point,
-            "paragon_full_at": self.paragon_full_at,
+            "paragon_share": self.paragon_share,
+            "paragon_last_level": self.paragon_last_level,
             "max_points_per_attribute": self.max_points_per_attribute,
             "refund_item": self.refund_item,
             "refund_point_cost": self.refund_point_cost,
@@ -546,12 +553,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_whole_tree_at_ascension_100() {
+    fn a_little_over_half_the_tree_at_ascension_100() {
         let s = Settings::default();
-        assert_eq!(s.paragon_points(100), TREE_COST);
-        assert!(s.paragon_points(99) < TREE_COST);
+        let at_100 = s.paragon_points(100);
+        assert!(at_100 > TREE_COST / 2 && at_100 < TREE_COST * 6 / 10, "{at_100} of {TREE_COST}");
+        assert_eq!(s.paragon_points(1000), at_100);
+        assert!(s.paragon_points(99) < at_100);
         assert!(s.paragon_points(1) >= 1);
         assert_eq!(s.paragon_points(0), 0);
+        let whole = Settings { paragon_share: 1.0, paragon_last_level: 1, ..Settings::default() };
+        assert_eq!(whole.paragon_points(1), TREE_COST);
     }
 
     #[test]
@@ -684,16 +695,16 @@ mod tests {
     }
 
     #[test]
-    fn ascension_100_pays_for_the_whole_tree() {
+    fn ascension_100_pays_for_a_little_over_half_the_tree() {
         let s = Settings::default();
         let a = Account { level: 100, ..Account::default() };
-        assert_eq!(a.paragon_unspent(&s), TREE_COST);
+        assert_eq!(a.paragon_unspent(&s), s.paragon_points(100));
         assert_eq!(a.attribute_points(&s), 20);
     }
 
     /// One Paragon point per level, which the rank tests count with.
     fn one_per_level() -> Settings {
-        Settings { paragon_full_at: TREE_COST, ..Settings::default() }
+        Settings { paragon_share: 1.0, paragon_last_level: TREE_COST, ..Settings::default() }
     }
 
     #[test]
@@ -782,7 +793,8 @@ mod tests {
             level_xp_max: 9000,
             points_per_level: 2,
             levels_per_attribute_point: 3,
-            paragon_full_at: 60,
+            paragon_share: 0.75,
+            paragon_last_level: 60,
             max_points_per_attribute: 50,
             refund_item: 7,
             refund_point_cost: 3,

@@ -15,8 +15,9 @@ in four branches:
             press "Send your servants away" in MODS > Ascension, Paragon)
 
 Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
-Dexterity or Intelligence). At Ascension 100 you can fill the whole Paragon tree;
-past that the levels keep coming. The enemies stay as the game makes them.
+Dexterity or Intelligence). Up to Ascension 100 the levels give Paragon points, enough for a little over half the
+tree, so you choose a build, as in the game's own skill tree; past that the levels and
+attribute points keep coming. The enemies stay as the game makes them.
 
 Where to find it (press K for the MODS page):
   MODS > Ascension   attribute points, and your Paragon points to spend
@@ -38,8 +39,9 @@ the values under "settings", then start the server again (the server writes them
 first save). The ones you will want:
   xp_multiplier     1.0   Ascension XP per game XP: 2.0 levels twice as fast, 100.0 almost
                           at once
-  paragon_full_at   100   the Ascension level that pays for the whole Paragon tree: 1 gives
-                          you all of it at Ascension 1
+  paragon_share     0.55  how much of the Paragon tree a player can buy: 1.0 is all of it
+  paragon_last_level 100  the Ascension level that gives the last Paragon point: with 1
+                          (and paragon_share 1.0) the whole tree comes at Ascension 1
   levels_per_attribute_point  5   Ascension levels per attribute point
 The rest is explained in the mod's documentation (docs/ascension.md in the source).
 

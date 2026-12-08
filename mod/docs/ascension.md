@@ -20,7 +20,7 @@ The game ends at level 50. Ascension makes it endless:
 
 | Part | What it is | Where |
 |---|---|---|
-| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the first fast, from 500 XP and 100 more per level, then 5,000 XP each from Ascension 45: Ascension 10 takes 9,500 XP, Ascension 100 about 400,000, less than the game's 447,000 from 1 to 50). Each level gives Paragon points (2.35 on average), every 5th an attribute point, so Ascension 100 pays for the whole Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon); at the cap also the game's own level displays (CHARACTER page, All Attributes…) |
+| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the first fast, from 500 XP and 100 more per level, then 5,000 XP each from Ascension 45: Ascension 10 takes 9,500 XP, Ascension 100 about 400,000, less than the game's 447,000 from 1 to 50). Each level up to Ascension 100 gives Paragon points (about 1.3), up to a little over half the Paragon tree, and every 5th an attribute point; the levels and attribute points go on. | MODS > Ascension (tabs Attributes, Paragon); at the cap also the game's own level displays (CHARACTER page, All Attributes…) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
 | **Paragon** | A skill tree past the game's own: 41 skills (235 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Taken back at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m) on the **Paragon** tile next to the game's Reskill (`altar.rs`): one rank at a time in the Paragon tree (Modify Skill Tree… opens it in the game's Reskill tree screen; F on a node, as with Reskill) or all at once, for Runes like Reskill, 1 per Paragon point; the Runes come from the backpack first, then from inventories within 80 m, nearest first (the game's Reskill counts the base's storage too). The game's own Reskill raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS, key P (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 
@@ -43,7 +43,8 @@ the game). Without the addon, or with one older than this branch, nothing is cou
 | `level_xp_max` | 5000 | the most one level takes; from there every level takes the same |
 | `points_per_level` | 1 | attribute points every `levels_per_attribute_point` levels |
 | `levels_per_attribute_point` | 5 | Ascension levels per attribute point (20 at Ascension 100) |
-| `paragon_full_at` | 100 | the Ascension level that pays for the whole Paragon tree (235 points): points come evenly, 2.35 per level, and keep coming past it |
+| `paragon_share` | 0.55 | the share of the Paragon tree (235 points) a player can pay for at most: 129 points, a little over half (the game's own tree: 212 of 675 at its cap; 1.0: the whole tree) |
+| `paragon_last_level` | 100 | the Ascension level that reaches it: points come evenly up to it (about 1.3 per level), none after |
 | `max_points_per_attribute` | 100 | attribute points one attribute can take |
 | `refund_item` | 1101501148 | what taking Paragon ranks back costs: Runes, the game's Reskill item (`Material_T1_Token_WeaponUpgrade_Rune01`) |
 | `refund_point_cost` | 1 | items per Paragon point given back, one rank or all of them |
@@ -54,12 +55,13 @@ maximum went down) gets them back for free when the file loads.
 ### Balance around Ascension 100
 
 The full game, level 1 to 50, is 447 100 XP; Ascension 100 is 396 500, a little less
-than one playthrough, where the whole Paragon tree is paid for. There a player has the whole Paragon tree (235 points) and 20 attribute
+than one playthrough, where the Paragon points stop. There a player has 129 Paragon points (a little over half the tree, so a build means
+choices, as in the game's own tree) and 20 attribute
 points. Ranks are few and large (5 ranks of +10 % rather than 25 of +2 %).
 
 Without Torment, Paragon is power on top of the game's own endgame: an Ascension 100
 character outclasses level 50 content. If that is too much, the lever is smaller ranks or
-a later `paragon_full_at`, not a difficulty system.
+a smaller `paragon_share`, not a difficulty system.
 
 ## How it works
 
