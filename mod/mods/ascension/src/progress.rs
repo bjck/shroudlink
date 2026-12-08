@@ -246,6 +246,12 @@ pub fn treasure_rarity(ranks: u32) -> [f64; 5] {
 pub struct Settings {
     /// Ascension XP per game XP
     pub xp_multiplier: f64,
+    /// XP from Ascension 0 to 1; each level after it takes `level_xp_step` more, up to
+    /// `level_xp_max`, and from there every level takes the same (the first come fast, then
+    /// it evens out)
+    pub first_level_xp: u64,
+    pub level_xp_step: u64,
+    pub level_xp_max: u64,
     /// attribute points every `levels_per_attribute_point` Ascension levels
     pub points_per_level: u32,
     /// Ascension levels per attribute point (5: 20 points at Ascension 100)
@@ -266,6 +272,9 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             xp_multiplier: 1.0,
+            first_level_xp: 500,
+            level_xp_step: 100,
+            level_xp_max: 5000,
             points_per_level: 1,
             levels_per_attribute_point: 5,
             paragon_per_level: 1,
@@ -281,6 +290,9 @@ impl Settings {
         let d = Settings::default();
         Settings {
             xp_multiplier: v["xp_multiplier"].as_f64().filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(d.xp_multiplier),
+            first_level_xp: v["first_level_xp"].as_u64().map_or(d.first_level_xp, |x| x.clamp(1, 10_000_000)),
+            level_xp_step: v["level_xp_step"].as_u64().map_or(d.level_xp_step, |x| x.min(10_000_000)),
+            level_xp_max: v["level_xp_max"].as_u64().map_or(d.level_xp_max, |x| x.clamp(1, 100_000_000)),
             points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
             levels_per_attribute_point: v["levels_per_attribute_point"].as_u64().map_or(d.levels_per_attribute_point, |p| p.clamp(1, 100) as u32),
             paragon_per_level: v["paragon_per_level"].as_u64().map_or(d.paragon_per_level, |p| p.min(100) as u32),
@@ -293,6 +305,9 @@ impl Settings {
     pub fn to_json(&self) -> Value {
         json!({
             "xp_multiplier": self.xp_multiplier,
+            "first_level_xp": self.first_level_xp,
+            "level_xp_step": self.level_xp_step,
+            "level_xp_max": self.level_xp_max,
             "points_per_level": self.points_per_level,
             "levels_per_attribute_point": self.levels_per_attribute_point,
             "paragon_per_level": self.paragon_per_level,
@@ -303,22 +318,10 @@ impl Settings {
     }
 }
 
-/// XP to leave game level `level` (`FUN_140934910`): a table up to level 5, then
-/// `round((50 + 150 L / 100) * 50 * 1.5 + 2562)` (level 50: 11937, as the game shows).
-pub fn xp_required(level: u32) -> u64 {
-    match level {
-        0 | 1 => 1000,
-        2 => 2023,
-        3 => 3046,
-        4 => 4069,
-        5 => 5092,
-        l => ((50.0 + 150.0 * l as f64 / 100.0) * 50.0 * 1.5 + 2562.0).round() as u64,
-    }
-}
-
-/// XP to reach Ascension `n + 1` from `n`: the game's curve continued past the cap.
-pub fn ascension_required(n: u32) -> u64 {
-    xp_required(50 + n + 1)
+/// XP to reach Ascension `n + 1` from `n`: `first_level_xp`, `level_xp_step` more per
+/// level, at most `level_xp_max` (never less than the first level).
+pub fn ascension_required(n: u32, s: &Settings) -> u64 {
+    s.first_level_xp.saturating_add(s.level_xp_step.saturating_mul(n as u64)).min(s.level_xp_max.max(s.first_level_xp))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -359,11 +362,11 @@ impl Account {
     }
 
     /// Adds Ascension XP; returns how many levels were gained.
-    pub fn add_xp(&mut self, xp: u64) -> u32 {
+    pub fn add_xp(&mut self, xp: u64, s: &Settings) -> u32 {
         self.xp = self.xp.saturating_add(xp);
         let mut gained = 0;
-        while self.xp >= ascension_required(self.level) {
-            self.xp -= ascension_required(self.level);
+        while self.xp >= ascension_required(self.level, s) {
+            self.xp -= ascension_required(self.level, s);
             self.level += 1;
             gained += 1;
         }
@@ -524,19 +527,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn curve_matches_the_game() {
-        assert_eq!(xp_required(49), 11825);
-        assert_eq!(xp_required(50), 11937);
-        assert_eq!(ascension_required(0), 12050);
+    fn first_levels_are_fast_then_it_evens_out() {
+        let s = Settings::default();
+        assert_eq!(ascension_required(0, &s), 500);
+        assert_eq!(ascension_required(1, &s), 600);
+        assert_eq!(ascension_required(45, &s), 5000);
+        assert_eq!(ascension_required(1000, &s), 5000);
+        let total = |n: u32| (0..n).map(|l| ascension_required(l, &s)).sum::<u64>();
+        assert_eq!(total(10), 9_500);
+        assert_eq!(total(100), 396_500);
+        // a maximum below the first level never makes levels cheaper than the first
+        let odd = Settings { first_level_xp: 800, level_xp_max: 100, ..s };
+        assert_eq!(ascension_required(5, &odd), 800);
     }
 
     #[test]
     fn xp_levels_up_and_carries_over() {
+        let s = Settings::default();
         let mut a = Account::default();
-        assert_eq!(a.add_xp(12_000), 0);
-        assert_eq!(a.add_xp(100), 1);
+        assert_eq!(a.add_xp(450, &s), 0);
+        assert_eq!(a.add_xp(100, &s), 1);
         assert_eq!((a.level, a.xp), (1, 50));
-        assert_eq!(a.add_xp(ascension_required(1) + ascension_required(2)), 2);
+        assert_eq!(a.add_xp(ascension_required(1, &s) + ascension_required(2, &s), &s), 2);
         assert_eq!((a.level, a.xp), (3, 50));
     }
 
@@ -734,6 +746,9 @@ mod tests {
         assert_eq!(Account::from_json(&a.to_json()), a);
         let s = Settings {
             xp_multiplier: 2.0,
+            first_level_xp: 300,
+            level_xp_step: 50,
+            level_xp_max: 9000,
             points_per_level: 2,
             levels_per_attribute_point: 3,
             paragon_per_level: 3,

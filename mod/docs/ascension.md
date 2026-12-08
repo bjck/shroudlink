@@ -20,7 +20,7 @@ The game ends at level 50. Ascension makes it endless:
 
 | Part | What it is | Where |
 |---|---|---|
-| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the game's own XP curve, continued). Each level gives a Paragon point, every 5th an attribute point, so Ascension 100 reaches about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon); at the cap also the game's own level displays (CHARACTER page, All Attributes…) |
+| **Ascension levels** | XP earned at the level cap fills Ascension levels without end (the first fast, from 500 XP and 100 more per level, then 5,000 XP each from Ascension 45: Ascension 10 takes 9,500 XP, Ascension 100 about 400,000, less than the game's 430,000 from 1 to 50). Each level gives a Paragon point, every 5th an attribute point, so Ascension 100 reaches about half the Paragon tree, and the levels go on. | MODS > Ascension (tabs Attributes, Paragon); at the cap also the game's own level displays (CHARACTER page, All Attributes…) |
 | **Attributes** | Points on the six primary attributes (Constitution … Intelligence), on top of what skills and gear give. Free to take back. | MODS > Ascension |
 | **Paragon** | A skill tree past the game's own: 41 skills (about 220 points) in four branches (Explorer, Survivor, Defender, Fighter) that improve what the character already does: longer glides, softer falls, more breath, armour and health, weapon masteries, permanent and stronger skeletons, better loot. Taken back at a Flame altar (a base's `PlayerSpawnPoint`, target `Base`, within 10 m) on the **Paragon** tile next to the game's Reskill (`altar.rs`): one rank at a time in the Paragon tree (Modify Skill Tree… opens it in the game's Reskill tree screen; F on a node, as with Reskill) or all at once, for Runes like Reskill, 1 per Paragon point; the Runes come from the backpack first, then from inventories within 80 m, nearest first (the game's Reskill counts the base's storage too). The game's own Reskill raises no `UnlearnSkillEvent`, so it cannot take Paragon ranks back with it. | the Paragon tab next to MODS, key P (the game's SKILLS page showing the Paragon tree); a list in MODS > Ascension |
 
@@ -38,6 +38,9 @@ the game). Without the addon, or with one older than this branch, nothing is cou
 | Key | Default | Meaning |
 |---|---|---|
 | `xp_multiplier` | 1.0 | Ascension XP per game XP |
+| `first_level_xp` | 500 | XP from Ascension 0 to 1 |
+| `level_xp_step` | 100 | XP each further level takes more than the one before |
+| `level_xp_max` | 5000 | the most one level takes; from there every level takes the same |
 | `points_per_level` | 1 | attribute points every `levels_per_attribute_point` levels |
 | `levels_per_attribute_point` | 5 | Ascension levels per attribute point (20 at Ascension 100) |
 | `paragon_per_level` | 1 | Paragon points per Ascension level |

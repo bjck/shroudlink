@@ -359,7 +359,7 @@ impl Ascension {
                 .player_account(player)
                 .and_then(|k| self.accounts.get(&k))
                 .filter(|_| at_cap)
-                .map(|a| (a.level, a.xp, ascension_required(a.level)));
+                .map(|a| (a.level, a.xp, ascension_required(a.level, &self.settings)));
             let last = self.bars.get(&client);
             let due = match last {
                 None => bar.is_some(),
@@ -385,7 +385,7 @@ impl Ascension {
         let at_cap = matches!((world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)), (Some(l), Some(m)) if l >= m);
         content.push(Node::Text {
             text: if at_cap {
-                format!("XP {} / {} to Ascension {}", a.xp, ascension_required(a.level), a.level + 1)
+                format!("XP {} / {} to Ascension {}", a.xp, ascension_required(a.level, &self.settings), a.level + 1)
             } else {
                 "Ascension starts at the level cap: XP you earn past it counts here.".into()
             },
@@ -525,7 +525,7 @@ impl Mod for Ascension {
         };
         let a = self.accounts.entry(account).or_default();
         let gain = a.ascension_xp(amount, &self.settings);
-        let gained = a.add_xp(gain);
+        let gained = a.add_xp(gain, &self.settings);
         self.dirty = true;
         if gained > 0 {
             let level = a.level;

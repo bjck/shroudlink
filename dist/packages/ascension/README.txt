@@ -1,7 +1,7 @@
 ascension - the game past the level cap (shroudlink mod)
 =========================================================
 Level 50 is no longer the end. XP you earn at the level cap fills Ascension levels,
-without end. Every Ascension level gives you a Paragon point for the Paragon skill tree,
+without end: the first come fast, then every level takes the same. Every Ascension level gives you a Paragon point for the Paragon skill tree,
 in four branches:
 
   Explorer  longer glides, more updrafts, softer falls (up to none at all), more time in
