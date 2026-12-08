@@ -22,7 +22,7 @@ on:
         description: Release tag, e.g. v0.8.0
         required: true
       packages:
-        description: 'Comma-separated packages (core, client, singleplayer, chestsort, assistants, storage, meter, gemforge, eml), or "list"'
+        description: 'Comma-separated packages (core, client, singleplayer, chestsort, assistants, storage, meter, gemforge, ascension, eml), or "list"'
         required: true
         default: list
 
@@ -57,15 +57,16 @@ jobs:
             [singleplayer]=shroudlink-singleplayer.zip [chestsort]=shroudlink-mod-chestsort.zip
             [assistants]=shroudlink-mod-assistants.zip [storage]=shroudlink-mod-storage.zip
             [meter]=shroudlink-mod-meter.zip [gemforge]=shroudlink-mod-gemforge.zip
+            [ascension]=shroudlink-mod-ascension.zip
             [eml]=shroudlink-eml-stacks-chests.zip )
           declare -A PAGE=( [core]=278 [client]=278 [singleplayer]=278 [chestsort]=279 [assistants]=280
-            [storage]=281 [meter]=282 [gemforge]=283 [eml]=284 )
+            [storage]=281 [meter]=282 [gemforge]=283 [eml]=284 [ascension]=503 )
           # a file keeps the name of its first version on Nexus (later display names do not
           # rename it); empty name: the page's only active file
           declare -A NAME=( [core]="Framework core - server"
             [client]="Player addon - MODS tab - search and slot locks"
             [singleplayer]="Singleplayer - addon core and mods"
-            [chestsort]="" [assistants]="" [storage]="" [meter]="" [gemforge]="" [eml]="" )
+            [chestsort]="" [assistants]="" [storage]="" [meter]="" [gemforge]="" [eml]="" [ascension]="" )
 
           if [ "$EVENT" = release ]; then
             tag="$RELEASE_TAG"
@@ -77,7 +78,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "version=$version" >> "$GITHUB_OUTPUT"
 
           if [ "$(echo "$packages" | tr -d ' ')" = list ]; then
-            for page in 278 279 280 281 282 283 284; do
+            for page in 278 279 280 281 282 283 284 503; do
               mod=$(api "/games/enshrouded/mods/$page" | jq -r .data.id)
               echo "== nexus page $page (mod id $mod)"
               api "/mods/$mod/files" | jq -r '.data.mod_files[] | "  \(.id)  active=\(.is_active)  \(.name)"'
