@@ -529,10 +529,15 @@ impl Mod for Ascension {
         self.dirty = true;
         if gained > 0 {
             let level = a.level;
+            let every = self.settings.levels_per_attribute_point.max(1);
+            let attribute = (level + 1 - gained..=level).any(|l| l % every == 0) && self.settings.points_per_level > 0;
             log!("ascension: player {player} reached Ascension {level}");
             if let Some(client) = self.client_of(player) {
-                let text = format!("Ascension {level}! New attribute and Paragon points wait in MODS > Ascension.");
+                let text = if attribute { format!("Ascension {level}: +Paragon, +attribute") } else { format!("Ascension {level}: +Paragon point") };
                 events.send(client, &ToClient::Notify { owner: ID.into(), text }.to_message());
+                // the tree's point counter only changes when the tree goes out again
+                let tree = self.paragon_tree(self.accounts.get(&account));
+                events.send(client, &tree.to_message());
                 if let Some(&page) = self.open.get(&client) {
                     events.send(client, &self.window(&world, client, page).to_message());
                 }
