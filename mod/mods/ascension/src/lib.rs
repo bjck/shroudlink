@@ -53,6 +53,8 @@ const PARAGON_TINT: u32 = 0xffff_3080;
 const FILE: &str = "shroudlink_ascension.json";
 /// ticks (about seconds) between saves of new XP
 const SAVE_EVERY: u32 = 30;
+/// ticks between repeats of an unchanged level bar (an addon between sessions drops it)
+const BAR_EVERY: u32 = 10;
 /// ticks between checks for summons that are gone
 const FORGET_EVERY: u32 = 30;
 /// ticks between looks for new summons (a world scan per player with summon ranks)
@@ -129,6 +131,9 @@ pub struct Ascension {
     fall: Fall,
     summons: Summons,
     cheat_death: CheatDeath,
+    /// client -> the Ascension level, XP and XP required its level bars show (None: the
+    /// game's level), and the tick it went out
+    bars: HashMap<u64, (Option<(u32, u64, u64)>, u32)>,
     /// player -> the Rested slot as last seen: logged when it changes, to check Home comforts
     rested: HashMap<u32, f64>,
 }
@@ -343,6 +348,38 @@ impl Ascension {
         }
     }
 
+    /// At the level cap the game's level displays show Ascension: its level, and the XP
+    /// towards the next one in the bar. Sent when it changes, and again now and then.
+    fn send_bars(&mut self, host: &mut Host) {
+        let world = host.world();
+        let mut out = Vec::new();
+        for (&client, &player) in &self.players {
+            let at_cap = matches!((world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)), (Some(l), Some(m)) if l >= m);
+            let bar = world
+                .player_account(player)
+                .and_then(|k| self.accounts.get(&k))
+                .filter(|_| at_cap)
+                .map(|a| (a.level, a.xp, ascension_required(a.level)));
+            let last = self.bars.get(&client);
+            let due = match last {
+                None => bar.is_some(),
+                Some(&(shown, tick)) => shown != bar || (bar.is_some() && self.ticks.wrapping_sub(tick) >= BAR_EVERY),
+            };
+            if due {
+                self.bars.insert(client, (bar, self.ticks));
+                out.push((client, bar));
+            }
+        }
+        drop(world);
+        for (client, bar) in out {
+            let (label, (level, xp, required)) = match bar {
+                Some(b) => ("Ascension", b),
+                None => ("", (0, 0, 0)),
+            };
+            host.send(client, &ToClient::LevelBar { owner: ID.into(), label: label.into(), level, xp, required }.to_message());
+        }
+    }
+
     fn header(&self, world: &World, player: u32, a: &Account, content: &mut Vec<Node>) {
         content.push(Node::Heading { text: format!("Ascension {}", a.level) });
         let at_cap = matches!((world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)), (Some(l), Some(m)) if l >= m);
@@ -507,6 +544,7 @@ impl Mod for Ascension {
         // a reloaded addon joins again under the same id: it has lost the tree and grant
         self.clients.retain(|&c| c != client);
         self.trees_sent.retain(|&c| c != client);
+        self.bars.remove(&client);
         self.clients.push(client);
         let entries = ToClient::Entries {
             owner: ID.into(),
@@ -520,6 +558,7 @@ impl Mod for Ascension {
     }
 
     fn on_leave(&mut self, host: &mut Host, client: u64) {
+        self.bars.remove(&client);
         self.clients.retain(|&c| c != client);
         self.trees_sent.retain(|&c| c != client);
         self.open.remove(&client);
@@ -660,6 +699,7 @@ impl Mod for Ascension {
         for client in waiting {
             self.send_tree(host, client);
         }
+        self.send_bars(host);
         if wrote {
             self.save();
             self.refresh(host);

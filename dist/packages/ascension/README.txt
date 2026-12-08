@@ -22,6 +22,8 @@ Where to find it (press K for the MODS page):
   MODS > Ascension   attribute points, and your Paragon points to spend
   Paragon tab (P)    next to MODS: the Paragon skills as a tree on the game's SKILLS page
                      (another key: "paragon": "X" in shroudlink_keys.json next to the game)
+  CHARACTER          at the level cap your Ascension level and its XP bar show where the
+                     game showed "Level 50" (also in All Attributes...)
 
 Attribute points can be taken back for free in MODS > Ascension. Paragon points come back
 at a Flame altar: choose the Paragon tile below the game's Reskill. Like Reskill it costs
