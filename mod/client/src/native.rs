@@ -211,6 +211,9 @@ const TAB_ENTRY_SIZE: usize = 0x40;
 const TAB_ACTION: usize = 0x01;
 /// The input action of a tab without a key label (0x8b before build 27093864, which added an action).
 const TAB_NO_ACTION: u8 = 0x8c;
+/// The input action the game gives its tabs while a popup (the map's Create Marker, …)
+/// holds the input: the widget draws no key label, and the keys do nothing.
+const TAB_KEYS_OFF: u8 = TAB_NO_ACTION + 1;
 const TAB_LABEL: usize = 0x18;
 const TAB_LABEL_LEN: usize = 0x20;
 const TAB_KEY: usize = 0x28;
@@ -625,6 +628,11 @@ unsafe fn draw_native_mods_tab(api: &Api) {
     if entry[TAB_ACTION] == TAB_NO_ACTION {
         return;
     }
+    // the game's tab keys are off: ours draw no key label either
+    let keys_off = crate::input::game_keys_off();
+    if keys_off {
+        entry[TAB_ACTION] = TAB_KEYS_OFF;
+    }
     *(entry.as_mut_ptr().add(TAB_LABEL) as *mut *const u8) = MODS_TAB_LABEL.as_ptr();
     *(entry.as_mut_ptr().add(TAB_LABEL_LEN) as *mut u64) = MODS_TAB_LABEL.len() as u64;
     *(entry.as_mut_ptr().add(TAB_KEY) as *mut u64) = shroudlink::string_id(b"shroudlinkModsTab");
@@ -648,6 +656,9 @@ unsafe fn draw_native_mods_tab(api: &Api) {
         entry[TAB_ACTIVE] = open as u8;
         entry[TAB_MARKS] = 0;
         entry[TAB_MARKS + 1] = 0;
+        if keys_off {
+            entry[TAB_ACTION] = TAB_KEYS_OFF;
+        }
         let mut rect = [0f32; 4];
         KEY_OVERRIDE.store(key.map_or(NO_KEY, |c| c as u16 - b'A' as u16 + HID_KEY_A), std::sync::atomic::Ordering::Relaxed);
         api.tab_widget.call(entry.as_mut_ptr(), rect.as_mut_ptr());
@@ -692,6 +703,10 @@ unsafe extern "system" fn tab_widget_hook(entry: *mut u8, rect: *mut f32) -> u64
     let api = API.get().unwrap();
     let key = *(entry.add(0x28) as *const u64);
     let last = LAST_PLAYER_TAB.load(std::sync::atomic::Ordering::Relaxed);
+    if last != 0 && key == last && *entry.add(TAB_ACTION) == TAB_KEYS_OFF {
+        // a popup holds the input (typing a map marker's name): the mods' keys stay quiet too
+        crate::input::set_game_keys_off();
+    }
     let mut active = api.tab_widget.call(entry, rect);
     if last != 0 && key == last {
         // right after the last game tab: the MODS tab, in the same tab row
