@@ -1,7 +1,7 @@
 ascension - the game past the level cap (shroudlink mod)
 =========================================================
 Level 50 is no longer the end. XP you earn at the level cap fills Ascension levels,
-without end: the first come fast, then every level takes the same. Every Ascension level gives you a Paragon point for the Paragon skill tree,
+without end: the first come fast, then every level takes the same. Every Ascension level gives you Paragon points for the Paragon skill tree,
 in four branches:
 
   Explorer  longer glides, more updrafts, softer falls (up to none at all), more time in
@@ -15,7 +15,7 @@ in four branches:
             press "Send your servants away" in MODS > Ascension, Paragon)
 
 Every 5 Ascension levels add an attribute point (Constitution, Spirit, Endurance, Strength,
-Dexterity or Intelligence). At Ascension 100 you can fill about half the Paragon tree;
+Dexterity or Intelligence). At Ascension 100 you can fill the whole Paragon tree;
 past that the levels keep coming. The enemies stay as the game makes them.
 
 Where to find it (press K for the MODS page):

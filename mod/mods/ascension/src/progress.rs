@@ -175,6 +175,17 @@ use Branch::{Defender, Explorer, Fighter, Survivor};
 /// ranks stay ("cast" and "draw" did).
 pub const SKILL_COUNT: usize = SKILLS.len();
 
+/// Paragon points every rank of the tree costs together.
+pub const TREE_COST: u32 = {
+    let mut total = 0;
+    let mut i = 0;
+    while i < SKILLS.len() {
+        total += SKILLS[i].max_rank * SKILLS[i].cost;
+        i += 1;
+    }
+    total
+};
+
 pub const SKILLS: &[Skill] = &[
     // Explorer: the glider first
     skill(Explorer, (-11.0, 1), "glide", "Glider endurance", &[("StaminaDepletionMod_Glider", -0.06)], 5, "6 % less stamina used while gliding", 0x4475_e8dd), // Airborne Architect
@@ -256,8 +267,9 @@ pub struct Settings {
     pub points_per_level: u32,
     /// Ascension levels per attribute point (5: 20 points at Ascension 100)
     pub levels_per_attribute_point: u32,
-    /// Paragon points per Ascension level
-    pub paragon_per_level: u32,
+    /// the Ascension level at which the whole Paragon tree is paid for: points grow evenly
+    /// up to it (`paragon_points`) and on past it
+    pub paragon_full_at: u32,
     /// points one attribute can take (the client shows primary attributes as one byte)
     pub max_points_per_attribute: u32,
     /// what taking Paragon ranks back at a Flame altar costs: the item (Runes, as the game's
@@ -277,7 +289,7 @@ impl Default for Settings {
             level_xp_max: 5000,
             points_per_level: 1,
             levels_per_attribute_point: 5,
-            paragon_per_level: 1,
+            paragon_full_at: 100,
             max_points_per_attribute: 100,
             refund_item: RUNES,
             refund_point_cost: 1,
@@ -286,6 +298,12 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Paragon points at an Ascension level: the whole tree at `paragon_full_at`, the same
+    /// share of it for every level before and after.
+    pub fn paragon_points(&self, level: u32) -> u32 {
+        (level as u64 * TREE_COST as u64 / self.paragon_full_at.max(1) as u64).min(u32::MAX as u64) as u32
+    }
+
     pub fn from_json(v: &Value) -> Settings {
         let d = Settings::default();
         Settings {
@@ -295,7 +313,7 @@ impl Settings {
             level_xp_max: v["level_xp_max"].as_u64().map_or(d.level_xp_max, |x| x.clamp(1, 100_000_000)),
             points_per_level: v["points_per_level"].as_u64().map_or(d.points_per_level, |p| p.min(100) as u32),
             levels_per_attribute_point: v["levels_per_attribute_point"].as_u64().map_or(d.levels_per_attribute_point, |p| p.clamp(1, 100) as u32),
-            paragon_per_level: v["paragon_per_level"].as_u64().map_or(d.paragon_per_level, |p| p.min(100) as u32),
+            paragon_full_at: v["paragon_full_at"].as_u64().map_or(d.paragon_full_at, |l| l.clamp(1, 100_000) as u32),
             max_points_per_attribute: v["max_points_per_attribute"].as_u64().map_or(d.max_points_per_attribute, |p| p.min(200) as u32),
             refund_item: v["refund_item"].as_u64().filter(|&i| i > 0 && i <= u32::MAX as u64).map_or(d.refund_item, |i| i as u32),
             refund_point_cost: v["refund_point_cost"].as_u64().map_or(d.refund_point_cost, |c| c.min(1000) as u32),
@@ -310,7 +328,7 @@ impl Settings {
             "level_xp_max": self.level_xp_max,
             "points_per_level": self.points_per_level,
             "levels_per_attribute_point": self.levels_per_attribute_point,
-            "paragon_per_level": self.paragon_per_level,
+            "paragon_full_at": self.paragon_full_at,
             "max_points_per_attribute": self.max_points_per_attribute,
             "refund_item": self.refund_item,
             "refund_point_cost": self.refund_point_cost,
@@ -394,7 +412,7 @@ impl Account {
             self.reset();
             changed = true;
         }
-        if self.paragon_spent() > self.level * settings.paragon_per_level {
+        if self.paragon_spent() > settings.paragon_points(self.level) {
             self.reset_paragon();
             changed = true;
         }
@@ -460,7 +478,7 @@ impl Account {
     }
 
     pub fn paragon_unspent(&self, settings: &Settings) -> u32 {
-        (self.level * settings.paragon_per_level).saturating_sub(self.paragon_spent())
+        (settings.paragon_points(self.level)).saturating_sub(self.paragon_spent())
     }
 
     /// Buys one rank of skill `i`; false if its cost is not left, the skill is at its
@@ -524,7 +542,17 @@ impl Account {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
+
+    #[test]
+    fn the_whole_tree_at_ascension_100() {
+        let s = Settings::default();
+        assert_eq!(s.paragon_points(100), TREE_COST);
+        assert!(s.paragon_points(99) < TREE_COST);
+        assert!(s.paragon_points(1) >= 1);
+        assert_eq!(s.paragon_points(0), 0);
+    }
 
     #[test]
     fn first_levels_are_fast_then_it_evens_out() {
@@ -567,7 +595,7 @@ mod tests {
 
     #[test]
     fn ranks_cost_and_require() {
-        let s = Settings::default();
+        let s = one_per_level();
         let updraft = SKILLS.iter().position(|k| k.key == "updraft").unwrap();
         let glide = SKILLS.iter().position(|k| k.key == "glide").unwrap();
         let mut a = Account { level: 4, ..Account::default() };
@@ -580,7 +608,7 @@ mod tests {
 
     #[test]
     fn ranks_come_back_from_the_end_of_a_chain() {
-        let s = Settings::default();
+        let s = one_per_level();
         let updraft = SKILLS.iter().position(|k| k.key == "updraft").unwrap();
         let glide = SKILLS.iter().position(|k| k.key == "glide").unwrap();
         let mut a = Account { level: 10, ..Account::default() };
@@ -595,7 +623,7 @@ mod tests {
 
     #[test]
     fn paragon_ranks() {
-        let s = Settings::default();
+        let s = one_per_level();
         let mining = SKILLS.iter().position(|k| k.key == "mining").unwrap();
         let mut a = Account { level: 2, ..Account::default() };
         assert!(a.learn(mining, &s) && a.learn(mining, &s));
@@ -649,20 +677,23 @@ mod tests {
 
     #[test]
     fn a_removed_skill_refunds_its_points() {
-        let s = Settings::default();
+        let s = one_per_level();
         let a = Account::from_json(&json!({ "level": 5, "paragon": { "jump": 5, "glide": 2 } }));
         assert_eq!(a.paragon_spent(), 2);
         assert_eq!(a.paragon_unspent(&s), 3);
     }
 
     #[test]
-    fn ascension_100_reaches_half_the_tree() {
+    fn ascension_100_pays_for_the_whole_tree() {
         let s = Settings::default();
         let a = Account { level: 100, ..Account::default() };
-        let tree: u32 = SKILLS.iter().map(|k| k.cost * k.max_rank).sum();
-        let points = a.paragon_unspent(&s);
-        assert!((tree as f64 * 0.4..=tree as f64 * 0.6).contains(&(points as f64)), "{points} of {tree}");
+        assert_eq!(a.paragon_unspent(&s), TREE_COST);
         assert_eq!(a.attribute_points(&s), 20);
+    }
+
+    /// One Paragon point per level, which the rank tests count with.
+    fn one_per_level() -> Settings {
+        Settings { paragon_full_at: TREE_COST, ..Settings::default() }
     }
 
     #[test]
@@ -690,7 +721,7 @@ mod tests {
 
     #[test]
     fn over_spent_points_come_back() {
-        let s = Settings::default();
+        let s = one_per_level();
         let mut a = Account { level: 10, points: [5, 0, 0, 0, 0, 0], ..Account::default() };
         a.paragon[0] = 5;
         assert!(a.validate(&s), "10 levels give 2 attribute points");
@@ -751,7 +782,7 @@ mod tests {
             level_xp_max: 9000,
             points_per_level: 2,
             levels_per_attribute_point: 3,
-            paragon_per_level: 3,
+            paragon_full_at: 60,
             max_points_per_attribute: 50,
             refund_item: 7,
             refund_point_cost: 3,

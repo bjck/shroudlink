@@ -472,7 +472,7 @@ impl Ascension {
 
     fn paragon_tab(&self, a: &Account, content: &mut Vec<Node>) {
         let s = &self.settings;
-        content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), a.level * s.paragon_per_level) });
+        content.push(Node::Text { text: format!("Paragon points to spend: {} of {}", a.paragon_unspent(s), s.paragon_points(a.level)) });
         content.push(Node::Text { text: "Spend them in the Paragon tree: the Paragon tab of the SKILLS page (P). The Paragon tile of a Flame altar takes ranks back for Runes.".into() });
         if a.summons().0 {
             content.push(Node::Separator);
