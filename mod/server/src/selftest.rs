@@ -297,6 +297,33 @@ fn research_production(report: &mut Report, around: u32) {
     }
 }
 
+/// HostApi v16: knowledge conditions read from the game's query cache and compared by its
+/// own function. World conditions need no player; the test player is no real one, so its
+/// player conditions are unknown.
+fn knowledge_tests(report: &mut Report, player: u32) {
+    use crate::knowledge;
+    use shroudlink_sdk::KnowledgeQuery;
+    if !hooks::available(Feature::Knowledge) {
+        report.skip("knowledge", "feature knowledge is off");
+        return;
+    }
+    report.check("knowledge queries", if knowledge::ready() { Ok("the game's query cache and db were seen".into()) } else { Err("the query update has not run".into()) });
+    let (world, simple) = knowledge::samples(200);
+    let known: Vec<bool> = world.iter().filter_map(|q| knowledge::evaluate(0, q)).collect();
+    report.check(
+        "knowledge world queries",
+        if !known.is_empty() { Ok(format!("{} of {} evaluated, {} hold", known.len(), world.len(), known.iter().filter(|&&h| h).count())) } else { Err(format!("none of {} evaluated", world.len())) },
+    );
+    let compared: Vec<bool> = simple.iter().filter_map(|q| knowledge::evaluate(0, q)).collect();
+    report.check(
+        "knowledge simple conditions",
+        if !compared.is_empty() { Ok(format!("{} of {} compared by the game, {} hold", compared.len(), simple.len(), compared.iter().filter(|&&h| h).count())) } else { Err(format!("none of {} compared", simple.len())) },
+    );
+    let none = unsafe { knowledge::api_knowledge(player, &KnowledgeQuery::default()) };
+    let fake = unsafe { knowledge::api_knowledge(player, &KnowledgeQuery { id: 0x1234_5678, ..Default::default() }) };
+    report.check("knowledge edge cases", if none == 1 && fake == -1 { Ok("no condition holds, an unknown query is unknown".into()) } else { Err(format!("no condition {none}, unknown query {fake}")) });
+}
+
 /// HostApi v9: attributes of NPCs loaded around `around`, written through the game's own
 /// setters and recomputed by its formulas; every value is put back afterwards.
 fn attribute_tests(report: &mut Report, around: u32, player: u32) {
@@ -550,6 +577,7 @@ unsafe fn inventory_tests(report: &mut Report, game: &Game, ctx: *mut Ctx, playe
     report.check("world chest_name", if named == "Ores" && unnamed.is_empty() { Ok("the test chest is \"Ores\", the player has no name".into()) } else { Err(format!("chest {named:?}, player {unnamed:?}")) });
     research_production(report, chest);
     attribute_tests(report, chest, player);
+    knowledge_tests(report, player);
     // buffs need a running impact program, which needs a real player nearby
     let _ = writeln!(report.text, "INFO buffs: feature {}, getSelf ran {} time(s) so far", if crate::hooks::available(crate::hooks::Feature::Buffs) { "on" } else { "OFF" }, crate::buffs::calls());
     FAKE_PLAYER.store(0, Ordering::SeqCst);

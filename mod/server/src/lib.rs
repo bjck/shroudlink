@@ -26,6 +26,7 @@ mod game_events;
 mod game_api;
 mod hooks;
 mod items;
+mod knowledge;
 mod link_host;
 mod loot;
 mod movement;
@@ -198,6 +199,11 @@ fn init() {
     if hooks::available(hooks::Feature::Death) {
         if let Err(e) = death::install() {
             hooks::disable(hooks::Feature::Death, e);
+        }
+    }
+    if hooks::available(hooks::Feature::Knowledge) {
+        if let Err(e) = knowledge::install() {
+            hooks::disable(hooks::Feature::Knowledge, e);
         }
     }
     selftest::install();

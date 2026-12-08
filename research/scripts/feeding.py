@@ -8,11 +8,13 @@ Animal_Farm_Feeder_Goat; its food is the item named for the same animal
 (Material_T1_Goat_Feeding), made in the Farmer's workshop (no station: crafted at once).
 Rows, in the format of recipes.tsv where they match it:
   feeder <feeder item> <food item> <feeder debug name>
-  recipe <id> <workshop> 0 0 0 0 <inputs> <outputs> <name> 0
+  recipe <id> <workshop> 0 0 0 0 <inputs> <outputs> <name> 0 <unlock>
   category <id> <item:scaling,...>   (the categories those recipes take)
 """
 import re
 import sys
+
+from recipes import unlock_text
 
 
 def main():
@@ -41,7 +43,8 @@ def main():
         elif p[0] == "RECIPE" and len(p) >= 16:
             outputs = p[15]
             if any(int(o.split(":")[0]) in foods for o in outputs.split(",") if ":" in o):
-                recipes.append(f"recipe\t{p[1]}\t{p[2]}\t0\t0\t0\t0\t{p[14]}\t{outputs}\t{p[13]}\t0")
+                unlock = unlock_text(*p[17].split(":")) if len(p) > 17 else "0:0:0:0:0"
+                recipes.append(f"recipe\t{p[1]}\t{p[2]}\t0\t0\t0\t0\t{p[14]}\t{outputs}\t{p[13]}\t0\t{unlock}")
                 used.update(i.split(":")[1] for i in p[14].split(",") if i.startswith("cat:"))
     rows = [f"feeder\t{feeders[a]}\t{food[a]}\t{names[feeders[a]]}" for a in sorted(feeders) if a in food]
     rows += recipes

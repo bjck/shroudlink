@@ -43,11 +43,14 @@ for _, res in ipairs(first("keen::RecipeRegistryResource")) do
 			end
 		end
 		for _, o in ipairs(list(r.output)) do outputs[#outputs + 1] = n(o.item) .. ":" .. n(o.count) end
-		p(("RECIPE\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s	%s"):format(
+		-- what unlocks it (KnowledgeQueryData): type:id:compare:operator:explicit player
+		local k = r.knowledgeRequirement
+		local unlock = table.concat({ tostring(k.type), n(k.knowledgeOrQueryId), n(k.compareValue), tostring(k.compareOperator), tostring(k.isExplicitPlayerKnowledgeQuery) }, ":")
+		p(("RECIPE\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s	%s\t%s"):format(
 			n(r.recipeId), n(r.workshopId), n(r.craftingDuration), tostring(r.isCookingRecipe), tostring(r.isUpgrade),
 			n(r.requiredEnergy), n(r.waterAmount), n(r.requiredPropsMask), n(r.level), n(r.comfortLevel),
 			n(r.serverProgressLevel), n(r.requiredHappyNpcCount), n(r.debugName),
-			table.concat(inputs, ","), table.concat(outputs, ","), n(r.waterCharges)))
+			table.concat(inputs, ","), table.concat(outputs, ","), n(r.waterCharges), unlock))
 	end
 end
 

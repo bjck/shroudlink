@@ -104,7 +104,9 @@ A mod can:
   (`entities_near`), moving stacks or exact counts (`move_items`), creating and removing plain items
   (`give_items`, `remove_items`), charging a player all or nothing (`pay_items`, host v14:
   from the backpack, never equipment or the item in hand), chest names (`chest_name`), **attributes** (`attribute`,
-  `set_attribute`: Level, Strength_Base, Health_Max_Adder …, ids in `shroudlink_sdk::attr`), and vanilla **buffs**
+  `set_attribute`: Level, Strength_Base, Health_Max_Adder …, ids in `shroudlink_sdk::attr`), **knowledge**
+  conditions (`knowledge(player, &KnowledgeQuery)`, host v16: whether a player has unlocked a
+  recipe, finished a quest step …, as the game evaluates its `KnowledgeQueryData`), and vanilla **buffs**
   (`apply_buff`, through the game's impact VM: `server/src/buffs.rs`). `on_tick` runs
   about once a second.
 - read and write **any field of any component by name** (host v11):
