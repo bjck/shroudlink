@@ -418,7 +418,7 @@ unsafe extern "system" fn unlock_hook(entry: *mut u8, flag: u64) {
 
 unsafe extern "system" fn loca_hook(out: *mut UiStr, key: u32) -> *mut UiStr {
     let hooks = HOOKS.get().unwrap();
-    if let Some(text) = crate::station::text_override(key) {
+    if let Some(text) = crate::station::text_override(key).or_else(|| crate::levelbar::text_override(key)) {
         *out = UiStr::hashed(text);
         return out;
     }

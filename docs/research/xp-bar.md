@@ -1,7 +1,8 @@
 # The level / XP displays (client 27093864)
 
-For showing Ascension in the game's own level bars at the cap (not built yet). Found by
-decompiling; nothing here is seen working in game yet. RVAs from image base 0x7ff7b5310000.
+Ascension in the game's own level displays at the cap: built as `ToClient::LevelBar`
+(`mod/client/src/levelbar.rs`), seen working in game on 2026-12-08. RVAs from image base
+0x7ff7b5310000.
 
 ## Source of the values
 
@@ -18,7 +19,7 @@ Do not change the cache for everyone: enemy level colours (FUN 0xd5a6e0), the HU
 
 ## Displays
 
-- **BACKPACK, right column** ("Level 50", thin bar): `xpWidget` FUN 0xd12580, `fn()`, only
+- **CHARACTER page, right column** ("Level 50", thin bar): `xpWidget` FUN 0xd12580, `fn()`, only
   caller 0xd91a80. Text: `format("%s %u", loca(theme+0x1c0) "Level", &level)` (format
   0x11df7a0), style 0x111e4; bar `cur/req` via 0xdb25a0 and `xpBarWithBorder` 0xd118a0.
   Signature `48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 A8 FD FF FF`.
@@ -33,10 +34,11 @@ Text keys are FNV-1a32 of the 16-byte tags at those theme offsets (as
 `station::reskill_key`): +0x1c0 0x4f965724 "Level", +0x1e0 0xad0825e0 "CHARACTER LEVEL",
 +0x1f0 0x0ed6c766 "Experience Points", +0x5420 0xf6ba27e1 "All Attributes...".
 
-## Plan
+## How it is done
 
 Detour both builders: at the cap, save `state+0x740..0x746`, write the Ascension level,
 XP and required XP, set a flag, call the original, restore. While the flag is set the
 loca hook (`skilltree::loca_hook`) maps "Level" to "Ascension" and "CHARACTER LEVEL" to
-"ASCENSION". The fields are u16: past 65535 scale the bar and override "%d / %d" through
-the format function. The bar animates, so it may slide once when the values switch.
+"ASCENSION". The fields are u16: past 65535 the addon scales XP and required XP down
+together (the bar stays right; the attributes screen's "%d / %d" then shows the scaled
+numbers, from about Ascension 475). The bar animates, so it may slide once when the values switch.

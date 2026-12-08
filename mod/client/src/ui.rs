@@ -432,6 +432,7 @@ fn handle(message: &Value) {
             drop(ui);
             crate::station::open_tree(&owner, &id);
         }
+        ToClient::LevelBar { owner, label, level, xp, required } => crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required }),
         ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {
             log!("ui: {owner} notifies \"{text}\"");
@@ -499,6 +500,8 @@ pub fn draw(api: &Api) {
             ui.last_screen = screen;
         }
         if screen == 0 {
+            // between sessions: the next server may not send a level
+            crate::levelbar::clear();
             return;
         }
         let frame = FRAME.fetch_add(1, Ordering::Relaxed);

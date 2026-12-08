@@ -226,6 +226,21 @@ pub enum ToClient {
     /// `ui_event` with `window` = the tree id, `node` = the node id and `unlearn`; investing
     /// still comes back as a click. Ignored when the owner's tile page is not open.
     ReskillTree { owner: String, id: String },
+    /// The owner's own level in the game's level displays (the CHARACTER page's level line
+    /// and bar, the attributes screen's CHARACTER LEVEL and experience), e.g. a level past the
+    /// game's cap: `label` replaces the word "Level" there (upper-cased in the header),
+    /// `xp` of `required` fills the bar. An empty label gives the displays back to the game.
+    /// Older addons ignore it.
+    LevelBar {
+        owner: String,
+        label: String,
+        #[serde(default)]
+        level: u32,
+        #[serde(default)]
+        xp: u64,
+        #[serde(default)]
+        required: u64,
+    },
 }
 
 /// `ToClient::StationTile::station` of the Flame altar's menu.
