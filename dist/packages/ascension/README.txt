@@ -33,6 +33,16 @@ rank at a time (Modify Skill Tree..., then F on a skill, as with Reskill) or all
 the server in shroudlink_ascension.json (in singleplayer: next to the game). Back that file
 up together with your savegame.
 
+SETTINGS (for the server owner): stop the server, open shroudlink_ascension.json and change
+the values under "settings", then start the server again (the server writes them on its
+first save). The ones you will want:
+  xp_multiplier     1.0   Ascension XP per game XP: 2.0 levels twice as fast, 100.0 almost
+                          at once
+  paragon_full_at   100   the Ascension level that pays for the whole Paragon tree: 1 gives
+                          you all of it at Ascension 1
+  levels_per_attribute_point  5   Ascension levels per attribute point
+The rest is explained in the mod's documentation (docs/ascension.md in the source).
+
 EXPERIMENTAL: stamina, movement speed and Updraft boost are checked in game; the other
 Paragon skills are marked "(experimental)" in game until they are.
 
