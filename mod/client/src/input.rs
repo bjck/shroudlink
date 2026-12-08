@@ -5,7 +5,7 @@
 //! from the game (otherwise typing "j" would switch to the journal tab).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use chestsort_common::log;
@@ -28,6 +28,31 @@ pub enum Key {
 }
 
 static FOCUSED: AtomicBool = AtomicBool::new(false);
+
+/// Until when (ms since `EPOCH`) the game's own hotkeys are off because one of its popups
+/// holds the input; refreshed every frame the player menu draws its tabs that way.
+static GAME_KEYS_OFF_UNTIL: AtomicU64 = AtomicU64::new(0);
+static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// How long one frame's "keys off" lasts: a few frames, so it ends soon after the popup.
+const GAME_KEYS_OFF_MS: u64 = 250;
+
+fn now_ms() -> u64 {
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// The game's tab row shows its keys as off this frame (a text box or popup has the input).
+pub fn set_game_keys_off() {
+    GAME_KEYS_OFF_UNTIL.store(now_ms() + GAME_KEYS_OFF_MS, Ordering::Relaxed);
+}
+
+pub fn game_keys_off() -> bool {
+    now_ms() < GAME_KEYS_OFF_UNTIL.load(Ordering::Relaxed)
+}
+
+/// The mods' hotkeys may act: neither our text box nor one of the game's has the input.
+fn hotkeys_on() -> bool {
+    !FOCUSED.load(Ordering::Relaxed) && !game_keys_off()
+}
 
 /// Mouse wheel turned since the last `take_wheel`, in notches * 120 (positive: away from
 /// the user). From `WM_MOUSEWHEEL`, or from raw input if that message never comes.
@@ -145,7 +170,7 @@ pub fn take_keys() -> Vec<Key> {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg == WM_KEYDOWN && lparam & (1 << 30) == 0 && !FOCUSED.load(Ordering::Relaxed) && wparam as u32 == mods_key() as u32 {
+    if msg == WM_KEYDOWN && lparam & (1 << 30) == 0 && hotkeys_on() && wparam as u32 == mods_key() as u32 {
         MODS_KEY_PRESSED.store(true, Ordering::Relaxed);
     }
     if msg == WM_MOUSEWHEEL {
@@ -154,13 +179,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     } else if msg == WM_INPUT {
         RAW_WHEEL.fetch_add(raw_wheel(lparam), Ordering::Relaxed);
     }
-    if !FOCUSED.load(Ordering::Relaxed) && SEARCH_HOTKEY.load(Ordering::Relaxed) && msg == WM_CHAR && wparam == '/' as usize {
+    if hotkeys_on() && SEARCH_HOTKEY.load(Ordering::Relaxed) && msg == WM_CHAR && wparam == '/' as usize {
         SEARCH_REQUESTED.store(true, Ordering::Relaxed);
         return 0;
     }
     let letter = (b'A' as usize..=b'Z' as usize).contains(&wparam).then(|| wparam as u32 - b'A' as u32);
     if let Some(bit) = letter.filter(|&b| SLOT_KEYS.load(Ordering::Relaxed) & 1 << b != 0) {
-        if !FOCUSED.load(Ordering::Relaxed) && SLOT_KEYS_ALLOWED.load(Ordering::Relaxed) && msg == WM_KEYDOWN && lparam & (1 << 30) == 0 {
+        if hotkeys_on() && SLOT_KEYS_ALLOWED.load(Ordering::Relaxed) && msg == WM_KEYDOWN && lparam & (1 << 30) == 0 {
             // a fresh press (not auto-repeat); the slot under the cursor takes it
             PENDING_KEY.store(b'A' as u32 + bit, Ordering::Relaxed);
         }
