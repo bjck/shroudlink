@@ -10,7 +10,7 @@
 //! when every record is complete. Found with a hardware write watchpoint on a queue's
 //! `used` field (the only code that sets it to 0).
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use chestsort_common::log;
 use retour::GenericDetour;
@@ -97,6 +97,53 @@ fn count_types(events: &[(u32, &[u8])]) {
     }
 }
 
+/// Events mods raised (type hash, payload), appended to the game's queues right before
+/// its next dispatch.
+static RAISED: Mutex<Vec<(u32, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// SDK `Game::raise_event`: only known types, with the size the game gives them.
+pub unsafe extern "C" fn api_raise_event(hash: u32, data: *const u8, len: usize) -> bool {
+    if HOOK.get().is_none() || data.is_null() || len >= MAX_PAYLOAD {
+        return false;
+    }
+    let known = shroudlink_sdk::events::EVENT_TYPES.iter().find(|e| e.0 == hash);
+    if known.is_none_or(|e| e.2 as usize != len) {
+        return false;
+    }
+    let payload = std::slice::from_raw_parts(data, len).to_vec();
+    RAISED.lock().map(|mut r| r.push((hash, payload))).is_ok()
+}
+
+/// Appends the raised events to a queue with room, as `FUN_1405f6bb0` reserves records:
+/// the header's `extra` (the raising system) is copied from a record already in that
+/// queue. An event that finds no room waits for the next dispatch.
+unsafe fn append_raised(array: *const u8, count: usize) {
+    let Ok(mut raised) = RAISED.try_lock() else { return };
+    raised.retain(|(hash, payload)| {
+        let padded = (payload.len() + 7) & !7;
+        for i in 0..count.min(256) {
+            let queue = array.add(i * QUEUE_SIZE) as *mut u8;
+            let data = *(queue as *const *mut u8);
+            let capacity = *(queue.add(8) as *const u64) as usize;
+            let used = *(queue.add(0x10) as *const u32) as usize;
+            if data.is_null() || used == 0 || used + 8 + padded > capacity {
+                continue;
+            }
+            let extra = *(data.add(4) as *const u16);
+            let at = data.add(used);
+            *(at as *mut u32) = *hash;
+            *(at.add(4) as *mut u16) = extra;
+            *at.add(6) = payload.len() as u8;
+            *at.add(7) = 0;
+            std::ptr::write_bytes(at.add(8), 0, padded);
+            std::ptr::copy_nonoverlapping(payload.as_ptr(), at.add(8), payload.len());
+            *(queue.add(0x10) as *mut u32) = (used + 8 + padded) as u32;
+            return false;
+        }
+        true
+    });
+}
+
 unsafe extern "system" fn dispatch_hook(scheduler: *mut u8) {
     // always read: logins feed the player list
     {
@@ -121,6 +168,7 @@ unsafe extern "system" fn dispatch_hook(scheduler: *mut u8) {
         if !events.is_empty() {
             mods::game_events(&events);
         }
+        append_raised(array, count);
     }
     HOOK.get().unwrap().call(scheduler)
 }

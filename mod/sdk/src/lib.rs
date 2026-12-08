@@ -165,8 +165,9 @@ impl FieldValue for [u8; 16] {
 /// `entities_near` and `move_items` to `HostApi`; v7 appends `give_items` and `remove_items`;
 /// v8 `world_chest_name`; v9 `attribute`, `set_attribute`, `player_account` and
 /// `set_loot_boost`; v10 `set_movement`; v11 `read_field`, `write_field` and `field_offset`;
-/// v12 `set_updraft_recharge`; v13 `set_death_guard` and `death_guard`; v14 `pay_items`.
-pub const ABI_VERSION: u32 = 14;
+/// v12 `set_updraft_recharge`; v13 `set_death_guard` and `death_guard`; v14 `pay_items`;
+/// v15 `raise_event`.
+pub const ABI_VERSION: u32 = 15;
 
 /// One inventory slot. `id` is `page entity | slot index << 32` (the same on client and
 /// server within a session); an empty slot has `count == 0`.
@@ -298,6 +299,9 @@ pub struct HostApi {
     // v14
     /// Takes `count` of `item` from a player's inventory, all or nothing.
     pub pay_items: unsafe extern "C" fn(player: u32, item: u32, count: u32) -> bool,
+    // v15
+    /// Queues a game event (type hash, payload) for the game's next dispatch.
+    pub raise_event: unsafe extern "C" fn(hash: u32, data: *const u8, len: usize) -> bool,
 }
 
 /// What a mod DLL exports through `shroudlink_mod_v2`. Strings are UTF-8 with a length.
@@ -678,6 +682,19 @@ impl World<'_> {
             return false;
         }
         unsafe { (self.api.pay_items)(player, item, count) }
+    }
+
+    /// Raises a game event as the game's own systems do (`events::EVENT_TYPES` names it;
+    /// `payload` is its whole record, the size the game gives the type), handled by the
+    /// game in its next event dispatch, right after the mods got theirs. False if the type
+    /// or size is unknown or the server cannot (host v15; the feature "game_events"). The
+    /// game trusts the bytes: copy an event of the game where you can.
+    pub fn raise_event(&self, name: &str, payload: &[u8]) -> bool {
+        if self.api.version < 15 {
+            return false;
+        }
+        let Some(hash) = crate::events::hash_of(name) else { return false };
+        unsafe { (self.api.raise_event)(hash, payload.as_ptr(), payload.len()) }
     }
 
     /// An attribute slot of an entity (`attr::LEVEL`, `attr::STRENGTH_BASE` …), None if the
@@ -1093,11 +1110,14 @@ pub mod testing {
     unsafe extern "C" fn pay_items(_: u32, _: u32, _: u32) -> bool {
         false
     }
+    unsafe extern "C" fn raise_event(_: u32, _: *const u8, _: usize) -> bool {
+        false
+    }
 
     impl Default for MockHost {
         fn default() -> Self {
             MockHost {
-                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard, pay_items },
+                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard, pay_items, raise_event },
                 sent: Box::default(),
             }
         }

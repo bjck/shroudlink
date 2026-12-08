@@ -76,6 +76,7 @@ static API: HostApi = HostApi {
     set_death_guard: crate::death::api_set_death_guard,
     death_guard: crate::death::api_death_guard,
     pay_items: crate::items::api_pay_items,
+    raise_event: crate::game_events::api_raise_event,
 };
 
 /// Ticks handed to v5 mods, for the self-test.
