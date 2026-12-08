@@ -106,6 +106,8 @@ const HUD_FILE: &str = "shroudlink_hud.json";
 
 /// Gameplay without a menu; every other screen (journal 0x04, inventories, ...) shows a cursor.
 const SCREEN_GAMEPLAY: u8 = 0x01;
+/// `HudScreenType::TextChat`: the chat's input line is open (Enter), until it is sent or cancelled.
+const SCREEN_TEXT_CHAT: u8 = 0x2b;
 
 
 const SLOT_SIZE: f32 = 64.0;
@@ -485,6 +487,10 @@ fn ident(name: &'static str, scope: &str, index: u64) -> UiStr {
 /// Draws mod UI after the game's own UI for this frame.
 pub fn draw(api: &Api) {
     let screen = unsafe { api.screen() };
+    if screen == SCREEN_TEXT_CHAT {
+        // typing a chat message: the mods' keys are letters like any other
+        crate::input::set_game_keys_off();
+    }
     let mut pending = Pending { events: Vec::new(), closed: Vec::new() };
     {
         let mut ui = UI.lock().unwrap();
