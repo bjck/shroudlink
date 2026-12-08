@@ -246,6 +246,9 @@ pub enum ToClient {
         hint: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         hint_tab: String,
+        /// The banner's colour, "#rrggbb" (empty: the game's).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        color: String,
     },
 }
 

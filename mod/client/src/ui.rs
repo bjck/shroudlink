@@ -437,8 +437,9 @@ fn handle(message: &Value) {
             drop(ui);
             crate::station::open_tree(&owner, &id);
         }
-        ToClient::LevelBar { owner, label, level, xp, required, hint, hint_tab } => {
-            crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required, hint, hint_tab })
+        ToClient::LevelBar { owner, label, level, xp, required, hint, hint_tab, color } => {
+            let color = crate::levelbar::parse_color(&color);
+            crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required, hint, hint_tab, color })
         }
         ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {

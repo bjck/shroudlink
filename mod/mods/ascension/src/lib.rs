@@ -373,6 +373,8 @@ impl Ascension {
             return out;
         }
         let level = a.level;
+        // a level is kept at once, not with the next periodic save
+        self.save();
         let every = self.settings.levels_per_attribute_point.max(1);
         let attribute = (level + 1 - gained..=level).any(|l| l % every == 0) && self.settings.points_per_level > 0;
         log!("ascension: player {player} reached Ascension {level}");
@@ -426,8 +428,12 @@ impl Ascension {
                 Some(b) => ("Ascension", b),
                 None => ("", (0, 0, 0)),
             };
-            let (hint, hint_tab) = if label.is_empty() { (String::new(), String::new()) } else { ("Invest Paragon Points".into(), "paragon".into()) };
-            host.send(client, &ToClient::LevelBar { owner: ID.into(), label: label.into(), level, xp, required, hint, hint_tab }.to_message());
+            let (hint, hint_tab, color) = if label.is_empty() {
+                (String::new(), String::new(), String::new())
+            } else {
+                ("Invest Paragon Points".into(), "paragon".into(), "#c8a8ff".into())
+            };
+            host.send(client, &ToClient::LevelBar { owner: ID.into(), label: label.into(), level, xp, required, hint, hint_tab, color }.to_message());
         }
     }
 

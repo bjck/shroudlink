@@ -68,7 +68,8 @@ fewer points per level (`paragon_per_level`), not a difficulty system.
 - **Level-up.** An Ascension level raises the game's own `LevelUpEvent` (payload as
   `player_level` writes it, the header copied from the last `XPGainedEvent`), so the player
   sees the game's banner and effect; the addon's level bar puts the Ascension level on its
-  badge and "Invest Paragon Points" with the Paragon tab's key (P) in its hint. An attribute point comes as a note.
+  badge and "Invest Paragon Points" with the Paragon tab's key (P) in its hint, and tints it
+  lavender. A level is saved at once. An attribute point comes as a note.
 - **Attributes and Paragon** write attribute slots (`World::set_attribute`, core feature
   `attributes`): points go onto `X_Base`, Paragon ranks onto their skill's slots, on top of
   what the game, buffs and gear put there. A spawn rebuilds the slots; the mod notices the

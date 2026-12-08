@@ -82,10 +82,10 @@ A mod can:
   `node` = the node id and the event `unlearn`; Back returns to the page.
   `mods/ascension` takes Paragon ranks back there, laid out like the game's Reskill page.
 - show a **level of its own in the game's level displays** (`LevelBar { label, level, xp,
-  required, hint }`): the CHARACTER page's "Level 50" line and bar and the All Attributes screen's
+  required, hint, hint_tab, color }`): the CHARACTER page's "Level 50" line and bar and the All Attributes screen's
   CHARACTER LEVEL, badge and experience then read the mod's label, level and XP, and the
   game's LEVEL UP! banner shows the mod's level, with `hint` in place of "Invest Skill
-  Points" and the key of the mod's tab `hint_tab`; an empty label gives them back to the game. Only those two displays change (enemy level colours
+  Points" and the key of the mod's tab `hint_tab`, tinted `color` ("#rrggbb"); an empty label gives them back to the game. Only those two displays change (enemy level colours
   and the HUD keep the real level). `mods/ascension` shows Ascension there at the cap. How it
   works: `docs/research/xp-bar.md`.
 - players can switch a mod off in their addon (the [X] in the MODS page list, since 0.5.0):

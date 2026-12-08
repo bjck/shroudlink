@@ -30,6 +30,13 @@ const SIG_ATTRIBUTES: &str = "48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48
 const SIG_BANNER: &str = "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 18 FC FF FF";
 /// The banner record's level (u16).
 const BANNER_LEVEL: usize = 0x3e;
+/// The UI's draw calls the banner colours its parts with (the theme it reads them from is
+/// read-only): a layer with a colour (`FUN_7ff7b5d533c0(out, node, _, colour, ..)`), an image
+/// in a rectangle (`FUN_7ff7b5d5f870(node, rect, &image, &colour)`) and an image
+/// (`FUN_7ff7b5d5e130(node, &image, &colour)`). A colour is a u64: RGBA, then an f32.
+const SIG_LAYER: &str = "4C 8B DC 53 48 81 EC A0 00 00 00 33 C0";
+const SIG_IMAGE_RECT: &str = "4D 8B 09 45 8B 00 E9 ?? ?? ?? ?? CC";
+const SIG_IMAGE: &str = "4D 8B 00 8B 12 E9 ?? ?? ?? ?? CC CC";
 
 /// The level cache in the local player's state (`*(*(*(ui + 0xd0)) + 0x38)`): u16 level,
 /// experience, experience required.
@@ -42,11 +49,17 @@ const THEME_INVEST: usize = 0x3770;
 
 type BuilderFn = unsafe extern "system" fn();
 type BannerFn = unsafe extern "system" fn(*mut i32) -> u64;
+type LayerFn = unsafe extern "system" fn(usize, usize, usize, u64, usize, usize, usize) -> usize;
+type ImageRectFn = unsafe extern "system" fn(usize, usize, usize, *const u64) -> usize;
+type ImageFn = unsafe extern "system" fn(usize, usize, *const u64) -> usize;
 
 struct Hooks {
     xp: GenericDetour<BuilderFn>,
     attributes: GenericDetour<BuilderFn>,
     banner: GenericDetour<BannerFn>,
+    layer: GenericDetour<LayerFn>,
+    image_rect: GenericDetour<ImageRectFn>,
+    image: GenericDetour<ImageFn>,
     game_ui: usize,
 }
 
@@ -61,6 +74,8 @@ pub struct Bar {
     pub required: u64,
     pub hint: String,
     pub hint_tab: String,
+    /// The banner's colour as the theme stores it (low 24 bits).
+    pub color: Option<u32>,
 }
 
 static BAR: Mutex<Option<Bar>> = Mutex::new(None);
@@ -83,12 +98,19 @@ pub fn install(module: &Module, game_ui: usize) -> Result<(), String> {
             attributes: GenericDetour::new(std::mem::transmute::<usize, BuilderFn>(find(SIG_ATTRIBUTES)?), attributes_hook)
                 .map_err(|e| e.to_string())?,
             banner: GenericDetour::new(std::mem::transmute::<usize, BannerFn>(find(SIG_BANNER)?), banner_hook).map_err(|e| e.to_string())?,
+            layer: GenericDetour::new(std::mem::transmute::<usize, LayerFn>(find(SIG_LAYER)?), layer_hook).map_err(|e| e.to_string())?,
+            image_rect: GenericDetour::new(std::mem::transmute::<usize, ImageRectFn>(find(SIG_IMAGE_RECT)?), image_rect_hook)
+                .map_err(|e| e.to_string())?,
+            image: GenericDetour::new(std::mem::transmute::<usize, ImageFn>(find(SIG_IMAGE)?), image_hook).map_err(|e| e.to_string())?,
             game_ui,
         };
         let hooks = HOOKS.get_or_init(|| hooks);
         hooks.xp.enable().map_err(|e| e.to_string())?;
         hooks.attributes.enable().map_err(|e| e.to_string())?;
         hooks.banner.enable().map_err(|e| e.to_string())?;
+        hooks.layer.enable().map_err(|e| e.to_string())?;
+        hooks.image_rect.enable().map_err(|e| e.to_string())?;
+        hooks.image.enable().map_err(|e| e.to_string())?;
     }
     log!("level bars: mods can show their level in the game's level displays");
     Ok(())
@@ -100,6 +122,9 @@ pub fn uninstall() {
             let _ = h.xp.disable();
             let _ = h.attributes.disable();
             let _ = h.banner.disable();
+            let _ = h.layer.disable();
+            let _ = h.image_rect.disable();
+            let _ = h.image.disable();
         }
     }
 }
@@ -181,6 +206,7 @@ unsafe extern "system" fn banner_hook(rec: *mut i32) -> u64 {
     let level = bar.level.saturating_sub(BANNER_DELTA.load(Ordering::Relaxed)).min(u16::MAX as u32);
     *shown = level as u16;
     BANNER_WRITTEN.store(level, Ordering::Relaxed);
+    TINT.store(bar.color.map_or(0, |c| c | TINT_ON), Ordering::Relaxed);
     BANNER.store(true, Ordering::Relaxed);
     let r = if bar.hint_tab.is_empty() {
         h.banner.call(rec)
@@ -189,7 +215,45 @@ unsafe extern "system" fn banner_hook(rec: *mut i32) -> u64 {
         crate::native::with_key(crate::ui::key_of_tab(&bar.owner, &bar.hint_tab), || h.banner.call(rec))
     };
     BANNER.store(false, Ordering::Relaxed);
+    TINT.store(0, Ordering::Relaxed);
     r
+}
+
+/// The banner's colour while it draws (`TINT_ON` set), else 0.
+static TINT: AtomicU32 = AtomicU32::new(0);
+const TINT_ON: u32 = 1 << 24;
+
+/// A draw colour in the bar's colour, as bright as it was; alpha and the rest kept.
+fn tint(colour: u64) -> u64 {
+    let t = TINT.load(Ordering::Relaxed);
+    if t & TINT_ON == 0 {
+        return colour;
+    }
+    let bright = (0..3).map(|i| (colour >> (8 * i)) & 0xff).max().unwrap_or(0);
+    let rgb = (0..3).fold(0u64, |acc, i| acc | ((t as u64 >> (8 * i)) & 0xff) * bright / 255 << (8 * i));
+    (colour & !0xff_ffff) | rgb
+}
+
+unsafe extern "system" fn layer_hook(out: usize, node: usize, a: usize, colour: u64, b: usize, rect: usize, c: usize) -> usize {
+    HOOKS.get().unwrap().layer.call(out, node, a, tint(colour), b, rect, c)
+}
+
+unsafe extern "system" fn image_rect_hook(node: usize, rect: usize, image: usize, colour: *const u64) -> usize {
+    let h = HOOKS.get().unwrap();
+    if colour.is_null() || TINT.load(Ordering::Relaxed) == 0 {
+        return h.image_rect.call(node, rect, image, colour);
+    }
+    let tinted = tint(*colour);
+    h.image_rect.call(node, rect, image, &tinted)
+}
+
+unsafe extern "system" fn image_hook(node: usize, image: usize, colour: *const u64) -> usize {
+    let h = HOOKS.get().unwrap();
+    if colour.is_null() || TINT.load(Ordering::Relaxed) == 0 {
+        return h.image.call(node, image, colour);
+    }
+    let tinted = tint(*colour);
+    h.image.call(node, image, &tinted)
 }
 
 /// A text as the text lookup hands it out, kept for good (the game may hold a text it looked
@@ -204,10 +268,14 @@ fn leak(text: &str) -> Option<&'static str> {
     Some(t)
 }
 
-unsafe fn theme_key(game_ui: usize, offset: usize) -> Option<u32> {
+unsafe fn theme(game_ui: usize) -> Option<usize> {
     let ui = *(game_ui as *const usize);
     let theme = if ui == 0 { 0 } else { *((ui + 0xc8) as *const usize) };
-    (theme != 0).then(|| crate::station::fnv1a32(std::slice::from_raw_parts((theme + offset) as *const u8, 16)))
+    (theme != 0).then_some(theme)
+}
+
+unsafe fn theme_key(game_ui: usize, offset: usize) -> Option<u32> {
+    theme(game_ui).map(|t| crate::station::fnv1a32(std::slice::from_raw_parts((t + offset) as *const u8, 16)))
 }
 
 /// The mod's label for "Level" and "CHARACTER LEVEL" while a builder runs with its values,
@@ -239,4 +307,11 @@ pub fn clear() {
     if let Ok(mut bar) = BAR.try_lock() {
         *bar = None;
     }
+}
+
+/// "#rrggbb" as the theme stores a colour (red in the low byte); anything else: none.
+pub fn parse_color(text: &str) -> Option<u32> {
+    let hex = text.strip_prefix('#')?;
+    let rgb = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()?;
+    Some((rgb >> 16) | (rgb & 0xff00) | (rgb & 0xff) << 16)
 }

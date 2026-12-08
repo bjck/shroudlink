@@ -55,3 +55,10 @@ a level-up with the "Invest Skill Points" hint (theme +0x3770, 0x0d27346c, with 
 key), type 1 without; `rec+0x3e` u16 is the badge's level, which the banner counts up by
 one. The addon writes the bar's level there (minus that step, measured against the cache)
 and maps the hint to the bar's `hint` while the banner draws.
+
+The banner's colours come from its style in the theme (theme +0xe350 for types 0 and 1:
++0x24 ornament base, +0x30 badge, +0x38 ripple, each RGBA + f32). The theme is
+**read-only**: writing it crashes the game. The bar's `color` is applied instead in the
+UI's draw calls while the banner draws: a layer's colour (`FUN_7ff7b5d533c0`, by value) and
+an image's (`FUN_7ff7b5d5f870` with a rectangle, `FUN_7ff7b5d5e130`; both thunks that load
+the colour through a pointer). Each colour becomes the bar's colour at its own brightness.
