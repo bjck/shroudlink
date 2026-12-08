@@ -32,3 +32,44 @@ pub fn load_core() {
         log!("singleplayer: loaded the shroudlink core from {}", path.display());
     }
 }
+
+/// The core's module handle (0: not loaded).
+pub fn core_module() -> usize {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let name: Vec<u16> = CORE_FILE.encode_utf16().chain(Some(0)).collect();
+    unsafe { GetModuleHandleW(name.as_ptr()) as usize }
+}
+
+/// Calls an export of the core (None without a core or the export). `name` ends in a NUL.
+pub fn core_export<T>(name: &[u8]) -> Option<T> {
+    use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+    let module = core_module();
+    if module == 0 {
+        return None;
+    }
+    unsafe { GetProcAddress(module as _, name.as_ptr()).map(|f| std::mem::transmute::<_, extern "C" fn() -> T>(f)()) }
+}
+
+/// How long hooks wait for the core to place its own.
+const CORE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Runs `f` once the core has placed its hooks (at once without a core). The core scans
+/// the game's code on its own thread and hooks some functions the addon hooks too: if the
+/// addon came first, the core would find our jump instead of the game's code and switch
+/// that feature off. Addresses are found before the core loads; hooks go on afterwards.
+pub fn after_core(what: &'static str, f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        if core_module() != 0 {
+            let start = std::time::Instant::now();
+            let ready = || core_export::<bool>(b"shroudlink_core_ready\0").unwrap_or(false);
+            while !ready() && start.elapsed() < CORE_WAIT {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if !ready() {
+                log!("{what}: the core did not report its hooks; hooking anyway");
+            }
+        }
+        f();
+    });
+}
+

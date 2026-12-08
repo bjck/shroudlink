@@ -9,8 +9,10 @@
 //!   transfer does with its source.
 //!
 //! Only plain stackable items: nothing with its own item entity (`HasPIDE`: durability,
-//! level, perks), and never a player's inventory. Results are counted from the inventory
-//! before and after, not taken from the game's return value.
+//! level, perks), and never into or out of a player's inventory, except `pay`: a price
+//! taken whole or not at all, never from the player's equipment or the item in hand.
+//! Results are counted from the inventory before and after, not taken from the game's
+//! return value.
 
 use std::sync::OnceLock;
 
@@ -125,6 +127,61 @@ pub fn remove(entity: u32, slot: u64, count: u32) -> u32 {
     .unwrap_or(0);
     log!("items: {removed} of {count} removed from slot {slot:#x} of {entity}");
     removed
+}
+
+/// Takes `count` of `item` from a player's inventory, all or nothing (HostApi v14): a price
+/// for something a mod sells. Equipped items and the item in hand are never taken.
+pub fn pay(player: u32, item: u32, count: u32) -> bool {
+    let Some(f) = functions() else { return false };
+    if count == 0 || count > MAX_COUNT {
+        return count == 0;
+    }
+    let paid = world_ctx::with(|ctx| unsafe {
+        let game = events::game();
+        if !game.is_player(ctx, player) || !plain(ctx, item) {
+            return false;
+        }
+        let Some(setup) = game.inventory_setup(ctx, player) else { return false };
+        let reserved = game.player_reserved(ctx, player).slots;
+        let mut stacks = Vec::new();
+        for page in game.pages(ctx, setup).pages().iter().filter(|p| p.entity != 0) {
+            for index in 0..SLOTS_PER_PAGE {
+                let slot = crate::game::slot_id(page.entity, index);
+                let stack = page.slots.add(index as usize);
+                if (*stack).item_id == item && (*stack).count > 0 && !reserved.contains(&slot) {
+                    stacks.push((slot, stack));
+                }
+            }
+        }
+        let have: u32 = stacks.iter().map(|&(_, s)| (*s).count).sum();
+        if have < count {
+            return false;
+        }
+        let mut left = count;
+        // the smallest stacks first, so a price leaves as few part stacks as it can
+        stacks.sort_by_key(|&(_, s)| (*s).count);
+        for (slot, stack) in stacks {
+            if left == 0 {
+                break;
+            }
+            let take = left.min((*stack).count);
+            let mut out = [0u8; 32];
+            (f.take)(&mut out, ctx, slot, take, 1);
+            left -= take;
+        }
+        let after = count_of(ctx, player, item).unwrap_or(have);
+        if have - after != count {
+            log!("items: paying {count} x item {item} took {} from player {player}", have - after);
+        }
+        true
+    })
+    .unwrap_or(false);
+    log!("items: player {player} {} {count} x item {item}", if paid { "paid" } else { "could not pay" });
+    paid
+}
+
+pub unsafe extern "C" fn api_pay_items(player: u32, item: u32, count: u32) -> bool {
+    pay(player, item, count)
 }
 
 pub unsafe extern "C" fn api_give_items(entity: u32, item: u32, count: u32) -> u32 {

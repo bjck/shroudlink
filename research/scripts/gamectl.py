@@ -390,8 +390,11 @@ def steam_exe():
 
 
 def local_server():
-    """Address and admin password of the local test server (server/enshrouded_server.json)."""
-    cfg = json.loads((ROOT / "server" / "enshrouded_server.json").read_text(encoding="utf-8"))
+    """Address and admin password of the local test server (server/enshrouded_server.json,
+    or the folder SHROUDLINK_SERVER names)."""
+    import os
+    folder = Path(os.environ.get("SHROUDLINK_SERVER", ROOT / "server"))
+    cfg = json.loads((folder / "enshrouded_server.json").read_text(encoding="utf-8"))
     password = next((g["password"] for g in cfg.get("userGroups", []) if g["name"] == "Admin"), "")
     return f"127.0.0.1:{cfg.get('queryPort', 15637)}", password
 

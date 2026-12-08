@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use serde_json::Value;
 use shroudlink::ui::{Event, Node, UiEvent};
 
-use crate::native::{mouse_click_in, mouse_held, mouse_in, Frame, UiStr, STYLE_TAB_TEXT, STYLE_TITLE};
+use crate::native::{mouse_click_in, mouse_held, mouse_in, Frame, UiStr, STYLE_TAB_TEXT, STYLE_TEXT, STYLE_TITLE};
 
 /// Colours, 0xAABBGGRR: navy boxes with a gold rim, like the game's own panels.
 pub const BOX: u32 = 0xd8402a1e;
@@ -55,8 +55,8 @@ const SLOT_GAP: f32 = 4.0;
 const INPUT: f32 = 42.0;
 const GAP: f32 = 8.0;
 const BUTTON_PAD: f32 = 18.0;
-/// Width of a character of the page's text style, for wrapping (UI units, about).
-const GLYPH: f32 = 13.7;
+/// Width of a character of the body text (`STYLE_TEXT`, mixed case), for wrapping.
+const TEXT_GLYPH: f32 = 11.0;
 /// Height of a line of the page's text style.
 const TEXT_H: f32 = 24.0;
 const SCROLL_WIDTH: f32 = 14.0;
@@ -72,7 +72,7 @@ fn key(name: &'static str, scope: &str, index: u64) -> UiStr {
 
 /// `text` in lines of at most `width` UI units, broken at spaces.
 pub fn wrap(text: &str, width: f32) -> Vec<String> {
-    let max = ((width / GLYPH) as usize).max(8);
+    let max = ((width / TEXT_GLYPH) as usize).max(8);
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
@@ -104,12 +104,26 @@ fn row_child_height(node: &Node) -> f32 {
         Node::Button { .. } | Node::Toggle { .. } => BUTTON,
         Node::TextInput { .. } => INPUT,
         Node::Heading { .. } => TITLE,
+        Node::ItemGrid { .. } => SLOT,
         _ => LINE,
     }
 }
 
 fn label_width(label: &str) -> f32 {
-    label.chars().count() as f32 * GLYPH + 2.0 * BUTTON_PAD
+    caps_width(label) + 2.0 * BUTTON_PAD
+}
+
+/// Width of `label` in the tab style (capitals), from letter widths measured in game: a flat
+/// average left wide words such as PARAGON without their right padding.
+fn caps_width(label: &str) -> f32 {
+    label
+        .chars()
+        .map(|c| match c.to_ascii_uppercase() {
+            'I' | 'J' | '1' | ' ' | '.' | ',' | ':' | ';' | '!' | '\'' | '|' | '(' | ')' | '[' | ']' => 7.0,
+            'M' | 'W' => 21.0,
+            _ => 16.0,
+        })
+        .sum()
 }
 
 /// A panel with a centred label that lights up under the cursor; true when clicked.
@@ -128,7 +142,7 @@ unsafe fn tinted_button(d: &mut super::Draw, key: &UiStr, label: &str, width: f3
     api.open_column(&mut f, key, 0.0);
     api.set_size(&f, width, height);
     // the label in the middle (alignment places a frame in its parent, not its children)
-    let text_w = label.chars().count() as f32 * GLYPH;
+    let text_w = caps_width(label);
     api.set_padding(&f, [((width - text_w) / 2.0).max(6.0), ((height - TEXT_H) / 2.0).max(0.0), 0.0, 0.0]);
     let rect = api.rect(&f);
     let over = mouse_in(rect);
@@ -178,7 +192,7 @@ fn list_columns(entries: &[String]) -> Vec<f32> {
     for entry in entries {
         let cells: Vec<&str> = entry.split('\t').collect();
         for (c, cell) in cells.iter().enumerate().take(cells.len().saturating_sub(1)) {
-            let w = cell.chars().count() as f32 * GLYPH + 2.0 * BUTTON_PAD;
+            let w = caps_width(cell) + 2.0 * BUTTON_PAD;
             match widths.get_mut(c) {
                 Some(x) => *x = x.max(w),
                 None => widths.push(w),
@@ -216,7 +230,7 @@ unsafe fn draw_inline(d: &mut super::Draw, owner: &str, window: &str, node: &mut
     let scope = format!("{owner}/{window}");
     let mut event = |node: &str, event: Event| events.push((owner.to_owned(), UiEvent { window: window.to_owned(), node: node.to_owned(), event }));
     match node {
-        Node::Text { text } => api.text(text, STYLE_TAB_TEXT),
+        Node::Text { text } => api.text(text, STYLE_TEXT),
         Node::Heading { text } => api.text(text, STYLE_TITLE),
         Node::Button { id, label } => {
             let k = key("shroudlinkPageButton", &format!("{scope}/{id}"), 0);
@@ -259,7 +273,23 @@ unsafe fn draw_inline(d: &mut super::Draw, owner: &str, window: &str, node: &mut
             }
         }
         Node::List { entries, .. } => api.text(&entries.join(" / "), STYLE_TAB_TEXT),
-        Node::ItemGrid { items, .. } => api.text(&format!("{} items", items.len()), STYLE_TAB_TEXT),
+        // in a row the items stand on one line (a price next to its button)
+        Node::ItemGrid { id, items, .. } => {
+            let mut row = Frame::new();
+            api.open_row(&mut row, &key("shroudlinkPageInlineSlots", &format!("{scope}/{id}"), 0), SLOT_GAP);
+            api.set_size(&row, items.len() as f32 * (SLOT + SLOT_GAP), SLOT);
+            let right = api.rect(&row)[0] + items.len() as f32 * (SLOT + SLOT_GAP);
+            for (i, item) in items.iter().enumerate() {
+                let (clicked, over) = api.item_slot(item.id, item.count, SLOT);
+                if clicked {
+                    event(id, Event::Click { index: Some(i as u32) });
+                }
+                if over {
+                    api.item_tip_beside(right);
+                }
+            }
+            api.close_frame(&mut row);
+        }
         Node::Tabs { id, tabs, selected } => {
             if let Some(i) = tab_buttons(d, &format!("{scope}/{id}"), tabs, *selected) {
                 event(id, Event::Click { index: Some(i) });
@@ -305,7 +335,7 @@ unsafe fn draw_pieces(d: &mut super::Draw, owner: &str, window: &str, title: &st
             Node::Text { text } => {
                 for line in wrap(text, width) {
                     if view.take(LINE) {
-                        api.text(&line, STYLE_TAB_TEXT);
+                        api.text(&line, STYLE_TEXT);
                     }
                 }
             }
@@ -468,10 +498,10 @@ mod tests {
 
     #[test]
     fn text_wraps_at_spaces_and_cuts_long_words() {
-        let lines = wrap("one two three four five six", GLYPH * 9.0);
+        let lines = wrap("one two three four five six", TEXT_GLYPH * 9.0);
         assert_eq!(lines, vec!["one two", "three", "four five", "six"]);
         assert_eq!(wrap("", 100.0), vec![""]);
-        assert_eq!(wrap("abcdefghijklmnopqrstuvwxyz", GLYPH * 10.0), vec!["abcdefghij", "klmnopqrst", "uvwxyz"]);
+        assert_eq!(wrap("abcdefghijklmnopqrstuvwxyz", TEXT_GLYPH * 10.0), vec!["abcdefghij", "klmnopqrst", "uvwxyz"]);
     }
 
     #[test]
@@ -479,7 +509,8 @@ mod tests {
         let entries = vec!["Farmer\t1 open order".to_string(), "Ancient researcher\t0".to_string(), "no tabs".to_string()];
         let w = list_columns(&entries);
         assert_eq!(w.len(), 1);
-        assert_eq!(w[0], 18.0 * GLYPH + 2.0 * BUTTON_PAD);
+        assert_eq!(w[0], caps_width("Ancient researcher") + 2.0 * BUTTON_PAD);
+        assert!(caps_width("PARAGON") > 7.0 * 13.7, "wider than the old flat average");
     }
 
     #[test]
@@ -492,3 +523,4 @@ mod tests {
         assert!(!v.take(60.0), "does not fit at the bottom");
     }
 }
+

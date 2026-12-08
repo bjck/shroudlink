@@ -70,10 +70,9 @@ static MODS_KEY_PRESSED: AtomicBool = AtomicBool::new(false);
 pub fn mods_key() -> char {
     let mut vk = MODS_KEY.load(Ordering::Relaxed);
     if vk == 0 {
-        let chosen = std::fs::read_to_string(chestsort_common::game_dir().join("shroudlink_keys.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v["mods"].as_str().and_then(|s| s.chars().next()))
+        let chosen = key_settings()["mods"]
+            .as_str()
+            .and_then(|s| s.chars().next())
             .map(|c| c.to_ascii_uppercase())
             .filter(char::is_ascii_uppercase)
             .unwrap_or('K');
@@ -81,6 +80,32 @@ pub fn mods_key() -> char {
         MODS_KEY.store(vk, Ordering::Relaxed);
     }
     char::from_u32(vk).unwrap_or('K')
+}
+
+/// Letters (bit `c - 'A'`) that open a mod tab (`ui::tab_key`), and those pressed since
+/// the last look (not while a text field has focus).
+static TAB_KEYS: AtomicU32 = AtomicU32::new(0);
+static TAB_KEYS_PRESSED: AtomicU32 = AtomicU32::new(0);
+
+/// The letters the mod tabs use now.
+pub fn set_tab_keys(mask: u32) {
+    TAB_KEYS.store(mask, Ordering::Relaxed);
+}
+
+/// The tab letters pressed since the last call.
+pub fn take_tab_keys() -> u32 {
+    TAB_KEYS_PRESSED.swap(0, Ordering::Relaxed)
+}
+
+/// `shroudlink_keys.json` in the game folder (read once): `{"mods": "K", "<tab id>": "P"}`.
+pub fn key_settings() -> &'static serde_json::Value {
+    static SETTINGS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    SETTINGS.get_or_init(|| {
+        std::fs::read_to_string(chestsort_common::game_dir().join("shroudlink_keys.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(serde_json::Value::Null)
+    })
 }
 
 /// True once after the MODS key was pressed (not while a text field has focus).
@@ -172,6 +197,12 @@ pub fn take_keys() -> Vec<Key> {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == WM_KEYDOWN && lparam & (1 << 30) == 0 && hotkeys_on() && wparam as u32 == mods_key() as u32 {
         MODS_KEY_PRESSED.store(true, Ordering::Relaxed);
+    }
+    if msg == WM_KEYDOWN && lparam & (1 << 30) == 0 && hotkeys_on() && (b'A' as usize..=b'Z' as usize).contains(&wparam) {
+        let bit = 1u32 << (wparam - b'A' as usize);
+        if TAB_KEYS.load(Ordering::Relaxed) & bit != 0 {
+            TAB_KEYS_PRESSED.fetch_or(bit, Ordering::Relaxed);
+        }
     }
     if msg == WM_MOUSEWHEEL {
         WHEEL_MESSAGES.store(true, Ordering::Relaxed);

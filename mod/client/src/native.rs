@@ -63,12 +63,38 @@ const SIG_PLAYER_MENU: &str = "89 54 24 10 88 4C 24 08 55 53 56 57";
 const PLAYER_PAGE_OFFSET: usize = 0x323f0;
 /// A page index without a page: the player menu then draws only its frame.
 const NO_PAGE: u64 = 7;
+/// Page index of the player menu's SKILLS tab (the last game tab).
+const SKILLS_PAGE: u64 = 6;
+/// Where the SKILLS page keeps its view between visits (holder + 0x32e90 since client
+/// 27093864, 0x32920 since 26320373, 0x32908 before; two f32; zero or less: centred on the
+/// tree, `FUN_7ff7ee7c7970`).
+const SKILLS_VIEW: usize = 0x32e90;
+/// The game tree's view, put aside while a mod tree is shown (which starts centred).
+static GAME_TREE_VIEW: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// Keeps the game tree's view and the mod tree's apart: entering a mod tree starts it
+/// centred, leaving it gives the game tree its view back.
+unsafe fn swap_tree_view(holder: usize, tree: bool) {
+    let view = (holder + SKILLS_VIEW) as *mut u64;
+    let mut saved = GAME_TREE_VIEW.lock().unwrap();
+    match (tree, saved.is_some()) {
+        (true, false) => {
+            *saved = Some(*view);
+            *view = 0;
+        }
+        (false, true) => *view = saved.take().unwrap_or(0),
+        _ => {}
+    }
+}
 const SIG_TAB_LIST: &str = "48 8B C4 48 89 58 08 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1";
 /// `FUN_7ff6233017b0(action, style)`: draws the key bound to an input action (the key
 /// labels above the player menu tabs). Its first call, `FUN_7ff6234819b0(out, input,
 /// action)`, looks the binding up into a key description of `KEY_DESC_SIZE` bytes: +0 kind
 /// (1: keyboard key), +2 key code (u16, USB HID usage: A = 4 .. Z = 29); the rest is zero
 /// for a plain key.
+/// `FUN_7ff6206f4130(action, hint)` (client 26430625 +0xbd4130): one key hint of the HUD's
+/// row of hints (`regularHints`): the key bound to `action` and the hint's label.
+const SIG_HINT: &str = "48 89 5C 24 18 56 48 81 EC A0 02 00 00 80 7A 2F 00 48 8B DA 48 89 BC 24";
 const SIG_KEY_PROMPT: &str = "40 53 48 81 EC 90 02 00 00 48 8B 05 ?? ?? ?? ??";
 const KEY_DESC_SIZE: usize = 0xc4;
 const HID_KEY_A: u16 = 4;
@@ -97,8 +123,12 @@ const SIG_QR_POPUP: &str = "4C 8B DC 55 57 49 8D AB C8 F7 FF FF";
 pub const STYLE_TAB_TEXT: usize = 0x1236c;
 /// Label style of the player menu tabs (0x11cec before build 27093864).
 pub const STYLE_TOP_TAB: usize = 0x12314;
-/// Title style of the QR popup (0x10bbc before build 27093864).
+/// Title style of the QR popup (0x10bbc before build 27093864); also the game's most used
+/// text style. Styles are 0x58 bytes apart.
 pub const STYLE_TITLE: usize = 0x111e4;
+/// Body text in mixed case, as the game's descriptions use it (the tab styles are capitals).
+/// Picked by screenshots of the candidates the text constructor's callers pass.
+pub const STYLE_TEXT: usize = 0x11294;
 /// Layer kinds (z-order): the HUD passes 5, the chest screen 6, popups above menus 0x1d.
 pub const LAYER_HUD: u32 = 5;
 pub const LAYER_POPUP: u32 = 0x1d;
@@ -130,12 +160,34 @@ impl UiStr {
     pub fn text(s: &str) -> UiStr {
         UiStr { ptr: s.as_ptr(), len: s.len(), key: 0 }
     }
+    /// A text as the game's text lookup returns it: with the game's FNV-1a 64 over its
+    /// bytes, taken as signed chars (`FUN_7ff7ee610f20`). `s` must outlive its use.
+    pub fn hashed(s: &str) -> UiStr {
+        let key = s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as i8 as i64 as u64).wrapping_mul(0x100_0000_01b3));
+        UiStr { ptr: s.as_ptr(), len: s.len(), key }
+    }
+}
+
+/// Address of the game-UI global (`*it` is the UI being built), 0 before `install`.
+pub fn game_ui_global() -> usize {
+    API.get().map_or(0, |a| a.game_ui)
+}
+
+/// The game's text for a text key (the language the player runs), if it has one.
+pub fn text_of(key: u32) -> Option<String> {
+    let api = API.get()?;
+    let mut out = UiStr { ptr: std::ptr::null(), len: 0, key: 0 };
+    unsafe {
+        (api.loca_text)(&mut out, key);
+        (!out.ptr.is_null() && out.len > 0 && out.len <= 256).then(|| String::from_utf8_lossy(std::slice::from_raw_parts(out.ptr, out.len)).into_owned())
+    }
 }
 
 type DispatchFn = unsafe extern "system" fn();
 type PlayerMenuFn = unsafe extern "system" fn(menu: u8, mode: i32) -> u64;
 type TabListFn = unsafe extern "system" fn(menu: u8, list: *mut TabList) -> *mut c_void;
 type KeyResolveFn = unsafe extern "system" fn(out: *mut u8, input: usize, action: u32) -> *mut u8;
+type HintFn = unsafe extern "system" fn(action: u8, hint: *mut u8, a: usize, b: usize) -> usize;
 type TabWidgetFn = unsafe extern "system" fn(entry: *mut u8, rect: *mut f32) -> u64;
 
 /// The game's small vector of 0x40 byte tab entries.
@@ -218,6 +270,8 @@ pub struct Api {
     game_ui: usize,
     tips: Option<ItemTips>,
     key_resolve: Option<GenericDetour<KeyResolveFn>>,
+    /// optional: the HUD's key hints (`ui::after_hint`)
+    hint: Option<GenericDetour<HintFn>>,
 }
 
 /// The game's item tooltip, as the inventory screen (`FUN_7ff62319c4c0`) draws it: its
@@ -243,6 +297,11 @@ unsafe impl Send for Api {}
 unsafe impl Sync for Api {}
 
 static API: OnceLock<Api> = OnceLock::new();
+
+/// The game UI functions, once `install` found them.
+pub fn api() -> Option<&'static Api> {
+    API.get()
+}
 
 /// Address of the first `[rip + disp]` operand in the first `len` bytes at `code`.
 fn rip_global(code: usize, len: usize) -> Option<usize> {
@@ -538,14 +597,35 @@ static NATIVE_MODS_TAB: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 static KEY_OVERRIDE: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
 const MODS_TAB_LABEL: &str = "Mods";
 
+/// `KEY_OVERRIDE` value for a tab without a key: the key lookup reports none.
+const NO_KEY: u16 = u16::MAX;
+
+/// The key the key lookup reports while `f` runs: a letter, or none at all.
+pub fn with_key<R>(key: Option<char>, f: impl FnOnce() -> R) -> R {
+    let code = key.filter(char::is_ascii_uppercase).map_or(NO_KEY, |c| c as u16 - b'A' as u16 + HID_KEY_A);
+    KEY_OVERRIDE.store(code, std::sync::atomic::Ordering::Relaxed);
+    let r = f();
+    KEY_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
+    r
+}
+
+unsafe extern "system" fn hint_hook(action: u8, hint: *mut u8, a: usize, b: usize) -> usize {
+    let api = API.get().unwrap();
+    let r = api.hint.as_ref().unwrap().call(action, hint, a, b);
+    crate::ui::after_hint(api, action);
+    r
+}
+
 unsafe extern "system" fn key_resolve_hook(out: *mut u8, input: usize, action: u32) -> *mut u8 {
     let api = API.get().unwrap();
     let r = api.key_resolve.as_ref().unwrap().call(out, input, action);
     let code = KEY_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
     if code != 0 && !out.is_null() {
         std::ptr::write_bytes(out, 0, KEY_DESC_SIZE);
-        *out = 1;
-        *(out.add(2) as *mut u16) = code;
+        if code != NO_KEY {
+            *out = 1;
+            *(out.add(2) as *mut u16) = code;
+        }
     }
     r
 }
@@ -565,7 +645,7 @@ unsafe fn draw_native_mods_tab(api: &Api) {
     *(entry.as_mut_ptr().add(TAB_LABEL) as *mut *const u8) = MODS_TAB_LABEL.as_ptr();
     *(entry.as_mut_ptr().add(TAB_LABEL_LEN) as *mut u64) = MODS_TAB_LABEL.len() as u64;
     *(entry.as_mut_ptr().add(TAB_KEY) as *mut u64) = shroudlink::string_id(b"shroudlinkModsTab");
-    entry[TAB_ACTIVE] = crate::ui::mods_page_open() as u8;
+    entry[TAB_ACTIVE] = crate::ui::mods_list_open() as u8;
     entry[TAB_MARKS] = 0;
     entry[TAB_MARKS + 1] = 0;
     crate::ui::mods_tab_drawn();
@@ -575,6 +655,26 @@ unsafe fn draw_native_mods_tab(api: &Api) {
     KEY_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
     if mouse_click_in(rect) {
         crate::ui::mods_tab_clicked();
+    }
+    // the mods' own tabs (Paragon …) after MODS, the same way, with their key if they have one
+    for (i, (label, open, key)) in crate::ui::mod_tabs().into_iter().enumerate() {
+        let mut entry = *TAB_TEMPLATE.lock().unwrap();
+        *(entry.as_mut_ptr().add(TAB_LABEL) as *mut *const u8) = label.as_ptr();
+        *(entry.as_mut_ptr().add(TAB_LABEL_LEN) as *mut u64) = label.len() as u64;
+        *(entry.as_mut_ptr().add(TAB_KEY) as *mut u64) = shroudlink::string_id(format!("shroudlinkModTab{i}").as_bytes());
+        entry[TAB_ACTIVE] = open as u8;
+        entry[TAB_MARKS] = 0;
+        entry[TAB_MARKS + 1] = 0;
+        if keys_off {
+            entry[TAB_ACTION] = TAB_KEYS_OFF;
+        }
+        let mut rect = [0f32; 4];
+        KEY_OVERRIDE.store(key.map_or(NO_KEY, |c| c as u16 - b'A' as u16 + HID_KEY_A), std::sync::atomic::Ordering::Relaxed);
+        api.tab_widget.call(entry.as_mut_ptr(), rect.as_mut_ptr());
+        KEY_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
+        if mouse_click_in(rect) {
+            crate::ui::mod_tab_clicked(i);
+        }
     }
 }
 
@@ -632,7 +732,10 @@ unsafe extern "system" fn tab_widget_hook(entry: *mut u8, rect: *mut f32) -> u64
         // hook, so it is detected here; the call has filled `rect` with the tab's layout
         // rectangle (x, y, w, h, UI units)
         let page = PLAYER_TAB_KEYS.iter().position(|k| k.load(std::sync::atomic::Ordering::Relaxed) == key);
-        if let Some(page) = page.filter(|_| !NATIVE_MODS_TAB.load(std::sync::atomic::Ordering::Relaxed)) {
+        // with a mod tree the game's SKILLS page is shown under the mod's tab: a click on the
+        // SKILLS tab itself writes the page it already has, so it is hit-tested here too
+        let hit_test = !NATIVE_MODS_TAB.load(std::sync::atomic::Ordering::Relaxed) || crate::ui::tree_tab_open();
+        if let Some(page) = page.filter(|_| hit_test) {
             if mouse_click_in(*(rect as *const [f32; 4])) {
                 CHOSEN_PAGE.store(page as u64, std::sync::atomic::Ordering::Relaxed);
             }
@@ -644,11 +747,16 @@ unsafe extern "system" fn tab_widget_hook(entry: *mut u8, rect: *mut f32) -> u64
 unsafe extern "system" fn player_menu_hook(menu: u8, mode: i32) -> u64 {
     let api = API.get().unwrap();
     let page = api.holder().map(|h| (h + PLAYER_PAGE_OFFSET) as *mut u64);
+    if let Some(holder) = api.holder() {
+        swap_tree_view(holder, crate::ui::tree_tab_open());
+    }
     match page {
-        // the MODS page replaces the game page: hide it for this call only
+        // the MODS page replaces the game page: hide it for this call only; a mod's skill
+        // tree shows the game's SKILLS page instead (skilltree.rs swaps its lists)
         Some(page) if crate::ui::mods_page_open() => {
             let saved = *page;
-            *page = NO_PAGE;
+            let tree = crate::ui::tree_tab_open();
+            *page = if tree { SKILLS_PAGE } else { NO_PAGE };
             let r = api.player_menu.call(menu, mode);
             // the tab row writes its selection into this field every frame. With the
             // game-drawn MODS tab the row has one tab more than the game's and NO_PAGE is
@@ -656,7 +764,7 @@ unsafe extern "system" fn player_menu_hook(menu: u8, mode: i32) -> u64 {
             // addon-drawn tab leaves the game's tabs alone, the selection comes back as the
             // last tab every frame, and clicks are hit-tested in tab_widget_hook instead.
             let chosen = match *page {
-                written if written < NO_PAGE && NATIVE_MODS_TAB.load(std::sync::atomic::Ordering::Relaxed) => written,
+                written if written < NO_PAGE && NATIVE_MODS_TAB.load(std::sync::atomic::Ordering::Relaxed) && !(tree && written == SKILLS_PAGE) => written,
                 _ => CHOSEN_PAGE.swap(NO_PAGE, std::sync::atomic::Ordering::Relaxed),
             };
             if chosen < NO_PAGE {
@@ -998,8 +1106,16 @@ pub fn install(module: &Module) -> Result<(), String> {
                 .ok()
                 .and_then(|f| chestsort_common::scan::call_targets(f, 0x40).first().copied())
                 .and_then(|t| GenericDetour::new(std::mem::transmute::<usize, KeyResolveFn>(t), key_resolve_hook).ok()),
+            hint: find(SIG_HINT).ok().and_then(|t| GenericDetour::new(std::mem::transmute::<usize, HintFn>(t), hint_hook).ok()),
         };
         let api = API.get_or_init(|| api);
+        match &api.hint {
+            Some(h) => match h.enable() {
+                Ok(()) => log!("hint widget hooked"),
+                Err(e) => log!("hint widget: hook failed ({e})"),
+            },
+            None => log!("hint widget not found"),
+        }
         api.dispatch.enable().map_err(|e| e.to_string())?;
         api.item_slot.enable().map_err(|e| e.to_string())?;
         api.slot_render.enable().map_err(|e| e.to_string())?;
@@ -1028,6 +1144,9 @@ pub fn uninstall() {
             let _ = api.player_menu.disable();
             let _ = api.tab_widget.disable();
             if let Some(d) = &api.key_resolve {
+                let _ = d.disable();
+            }
+            if let Some(d) = &api.hint {
                 let _ = d.disable();
             }
         }

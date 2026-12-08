@@ -55,6 +55,39 @@ A mod can:
   to `fraction`), also while playing, bottom right and see-through; players drag it while
   a menu is open and the addon keeps where. Send it again when it changes, with no rows to
   remove it; older addons ignore it. The damage meter's fight panel is one (`mods/meter`).
+- give a menu entry a **tab of its own** in the player menu, after MODS (`Tab`: owner, the
+  entry's id, a label; an empty label removes it; optionally a `key` letter). The addon
+  draws it with the game's tab widget, the key above it as the game's tabs show theirs; the
+  key opens it in the player menu and while playing (`shroudlink_keys.json`
+  `{"<tab id>": "X"}` lets the player change it, "" for none; the MODS key wins). A click shows that entry's windows alone over the whole page, with the same
+  `menu` event a click on the entry sends. Older addons ignore it, so keep the entry in
+  the MODS list too. `mods/ascension` puts its Paragon tree there (below), and keeps a list
+  of the same skills in its MODS window for addons without the tree.
+- show a **skill tree** on the game's own SKILLS page (`SkillTree`: nodes with position,
+  name, description, rank / max rank and an icon borrowed from a game skill by its id;
+  links; optionally the point counter and a tint for its emblem). A tab with the same id
+  shows it. The game draws it with its own nodes, lines, tooltips and camera; investing in
+  a node comes back as a `ui_event` click (window = tree id, node = node id), never as the
+  game's own unlock. The addon logs the game skills with an icon once ("skill tree
+  catalog" in `shroudlink_client.log`). How it works: `docs/research/skilltree-ui.md`.
+- add a **tile to a station's own menu** (`StationTile`, for now
+  `STATION_FLAME_ALTAR`; an older addon logs it as unsupported and shows nothing): the game draws it like its own tiles (after Reskill on the Flame
+  altar), with the mod's title and description. Choosing it opens the game's sub-page with
+  the tile's title as header and the mod's window `id` as the page, and sends a `ui_event`
+  (window = `id`, node `open`, event `menu`) so the mod can send that window; Esc goes back
+  to the altar menu (`closed`). The window is not listed on the MODS page. From that page
+  `ReskillTree { owner, id }` shows the mod's skill tree in the game's Reskill tree screen
+  (as Reskill's "Modify Skill Tree…" does, titled with the tile's title): the game's refund
+  key there (F, "Downgrade") on a node comes back as `ui_event` with `window` = the tree id,
+  `node` = the node id and the event `unlearn`; Back returns to the page.
+  `mods/ascension` takes Paragon ranks back there, laid out like the game's Reskill page.
+- show a **level of its own in the game's level displays** (`LevelBar { label, level, xp,
+  required, hint, hint_tab, color }`): the CHARACTER page's "Level 50" line and bar and the All Attributes screen's
+  CHARACTER LEVEL, badge and experience then read the mod's label, level and XP, and the
+  game's LEVEL UP! banner shows the mod's level, with `hint` in place of "Invest Skill
+  Points" and the key of the mod's tab `hint_tab`, tinted `color` ("#rrggbb"); an empty label gives them back to the game. Only those two displays change (enemy level colours
+  and the HUD keep the real level). `mods/ascension` shows Ascension there at the cap. How it
+  works: `docs/research/xp-bar.md`.
 - players can switch a mod off in their addon (the [X] in the MODS page list, since 0.5.0):
   the addon then hides that mod's windows, backpack rows, HUD panels and messages and slot
   marks, and ignores its slot keys. Your mod is not told and keeps running for that player,
@@ -63,14 +96,32 @@ A mod can:
 - react to **game events**: `game_events()` names the types (e.g. "EntityDiedEvent",
   "PickupEvent", "LevelUpEvent"), and `on_game_event` gets each occurrence;
   `event.known()` decodes the common ones. `examples/hello_mod` announces deaths and
-  level-ups.
+  level-ups. `world.raise_event(name, payload)` (host v15) queues one for the game's next
+  dispatch, as the game's own systems raise it: `mods/ascension` raises `LevelUpEvent`, and
+  the player gets the game's level-up banner and effect.
 - work with the **world** from any callback (`host.world()`): players, positions,
   teleport, any component, nearby inventories and entities with a component
   (`entities_near`), moving stacks or exact counts (`move_items`), creating and removing plain items
-  (`give_items`, `remove_items`), chest names (`chest_name`), and vanilla **buffs**
+  (`give_items`, `remove_items`), charging a player all or nothing (`pay_items`, host v14:
+  from the backpack, never equipment or the item in hand), chest names (`chest_name`), **attributes** (`attribute`,
+  `set_attribute`: Level, Strength_Base, Health_Max_Adder …, ids in `shroudlink_sdk::attr`), and vanilla **buffs**
   (`apply_buff`, through the game's impact VM: `server/src/buffs.rs`). `on_tick` runs
-  about once a second. `mods/travel`, `mods/storage`, `mods/lantern` and `mods/assistants`
+  about once a second.
+- read and write **any field of any component by name** (host v11):
+  `world.field::<u16>(player, "Locomotion", "flags")`,
+  `world.set_field(player, "Actor", "currentAction.playbackContext.followUps[0].wasTriggered", false)`.
+  Names are the game's reflection names (nested with `.`, array elements `[i]`);
+  `python -I research/scripts/assets.py type <Name> --depth 3` lists them with types. The
+  core keeps the layouts of the running build (`server/src/component_fields.tsv`) and picks
+  the one the entity stores (often `Dynamic<Name>`), so no offsets live in mods. Movement
+  and other state the player's PC simulates too must change there as well, or the server's
+  copy wins (`set_movement` does both for extra updrafts). `mods/travel`, `mods/storage`, `mods/lantern` and `mods/assistants`
   use them.
+- save an entity from **death** once (host v13): `world.set_death_guard(player, 0.3)` arms a
+  guard; a blow that would kill leaves the entity at 30 % of its maximum health instead and
+  uses the guard up, which `world.death_guard(player)` (None) then tells. The core runs
+  right before the game's death system (`server/src/death.rs`), so nothing of the game's is
+  skipped; the cooldown is the mod's. The feature `death` switches off alone after an update.
 
 Equipped items, the item in hand and the actionbar are always protected by the core.
 `mods/chestsort` is a complete real-world mod (categories, sorting, locks, UI with tests).
@@ -154,7 +205,7 @@ Windows are trees of nodes (`link/src/ui.rs`), drawn with the game's widgets:
 | `toggle` | ON / OFF switch and label | `change {value}` |
 | `list` | clickable rows; tab-separated cells line up in columns | `click {index}` |
 | `tabs` | a tab bar along the top (`tabs`, `selected`); send the selected tab's content after it | `click {index}` |
-| `item_grid` | real inventory slots (icon, rarity) with the game's item tooltip | `click {index}` |
+| `item_grid` | real inventory slots (icon, rarity) with the game's item tooltip; inside a `row` its items stand on one line (a price beside its button) | `click {index}` |
 | `text_input` | framed field; click to type (keyboard is kept from the game) | `change {value}` on every edit (addon 0.6+), `submit {value}` on Enter |
 
 Labels must not contain `<`: the game's text starts a markup tag there and draws nothing

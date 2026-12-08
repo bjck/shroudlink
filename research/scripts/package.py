@@ -6,7 +6,8 @@
 Writes, with SHA256SUMS.txt:
   shroudlink-core.zip                  the framework core (server), core/steam_api64.dll
   shroudlink-client.zip                the player addon
-  shroudlink-mod-<name>.zip            one per mod in SERVER_MODS, shroudlink_mods/<name>.dll
+  shroudlink-mod-<name>.zip            one per mod in SERVER_MODS and OPTIONAL_MODS,
+                                       shroudlink_mods/<name>.dll
   shroudlink-bigger-stacks-chests.zip  the EML data patches with UPDATE-SERVER / REPATCH
   chestsort-enshrouded.zip             everything for a server in one zip
   shroudlink-singleplayer.zip          addon + core (shroudlink_core.dll) + mods, for a game
@@ -29,6 +30,8 @@ MOD = ROOT / "mod"
 DIST = ROOT / "dist"
 
 SERVER_MODS = ["chestsort", "storage", "meter", "assistants", "gemforge"]
+# mods with a zip of their own only, not in the all-in-one or singleplayer zips: opt-in
+OPTIONAL_MODS = ["ascension"]
 
 
 def version():
@@ -153,7 +156,7 @@ def main():
         "shroudlink-singleplayer.zip": singleplayer_files(a.target),
         "shroudlink-eml-stacks-chests.zip": eml_files(),
     }
-    contents.update({f"shroudlink-mod-{m}.zip": mod_files(a.target, m) for m in SERVER_MODS})
+    contents.update({f"shroudlink-mod-{m}.zip": mod_files(a.target, m) for m in SERVER_MODS + OPTIONAL_MODS})
     zips = []
     for name, files in contents.items():
         zips.append(a.out / name)

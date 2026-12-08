@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use chestsort_common::log;
 use serde_json::Value;
-use shroudlink::ui::{Event, HudRow, MenuEntry, Node, ToClient, UiEvent, Window};
+use shroudlink::ui::{Event, HudRow, MenuEntry, Node, ToClient, TreeLink, TreeNode, UiEvent, Window};
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -35,6 +35,13 @@ pub struct UiState {
     /// The HUD panel being dragged: its key and its offsets when the drag began
     drag: Option<(String, (f32, f32))>,
     last_screen: u8,
+    /// mod tabs after MODS in the player menu: (owner, entry id, label)
+    /// mod tabs: owner, id, label, key letter
+    pub tabs: Vec<(String, String, String, Option<char>)>,
+    /// mod skill trees: owner, id, version (changes with every update), nodes, links
+    pub trees: Vec<(String, String, u64, Vec<TreeNode>, Vec<TreeLink>)>,
+    /// their point counters ([in use, available]) and emblem tints, by owner and id
+    pub tree_extras: Vec<(String, String, Option<[u32; 2]>, Option<u32>)>,
 }
 
 #[derive(Clone)]
@@ -53,7 +60,8 @@ impl Hud {
     }
 }
 
-pub static UI: Mutex<UiState> = Mutex::new(UiState { windows: Vec::new(), menu: Vec::new(), sections: Vec::new(), notes: Vec::new(), huds: Vec::new(), drag: None, last_screen: 0 });
+pub static UI: Mutex<UiState> = Mutex::new(UiState { windows: Vec::new(), menu: Vec::new(), sections: Vec::new(), notes: Vec::new(), huds: Vec::new(), drag: None, last_screen: 0, tabs: Vec::new(), trees: Vec::new(), tree_extras: Vec::new() });
+static TREE_VERSION: AtomicU64 = AtomicU64::new(1);
 
 /// What the UI shows, for test automation.
 pub fn snapshot() -> Value {
@@ -133,6 +141,10 @@ const TEXT_INPUT_MAX: usize = 64;
 /// Background of text fields: blue panel with a fine edge.
 /// Index into the mod menu of the entry shown on the page.
 static PAGE_SELECTED: AtomicU64 = AtomicU64::new(0);
+/// The mod tab whose page is open (index into `UiState::tabs`); `NO_TAB`: the MODS page
+/// with its list of mods.
+static PAGE_TAB: AtomicU64 = AtomicU64::new(NO_TAB);
+const NO_TAB: u64 = u64::MAX;
 
 /// Development hot reload: the page state survives in the process environment.
 const PAGE_VAR: &str = "SHROUDLINK_PAGE";
@@ -184,6 +196,78 @@ pub fn mods_page_open() -> bool {
     PAGE_OPEN.load(Ordering::Relaxed)
 }
 
+/// The MODS page with its list of mods is open (not a mod tab's page).
+pub fn mods_list_open() -> bool {
+    mods_page_open() && PAGE_TAB.load(Ordering::Relaxed) == NO_TAB
+}
+
+/// The open mod tab shows a skill tree (the game's SKILLS page with the mod's nodes).
+pub fn tree_tab_open() -> bool {
+    shown_tree_key().is_some()
+}
+
+fn shown_tree_key() -> Option<(String, String)> {
+    // the altar's Reskill tree, opened from a mod's tile page
+    if let Some((owner, id)) = crate::station::reskill_tree() {
+        let ui = UI.lock().unwrap();
+        return ui.trees.iter().any(|t| t.0 == owner && t.1 == id).then_some((owner, id));
+    }
+    if !mods_page_open() {
+        return None;
+    }
+    let ui = UI.lock().unwrap();
+    let (owner, id, ..) = ui.tabs.get(PAGE_TAB.load(Ordering::Relaxed) as usize)?;
+    ui.trees.iter().any(|t| &t.0 == owner && &t.1 == id).then(|| (owner.clone(), id.clone()))
+}
+
+/// The shown mod tree's point counter ([in use, available]) and emblem tint.
+pub fn shown_tree_extras() -> Option<(Option<[u32; 2]>, Option<u32>)> {
+    let (owner, id) = shown_tree_key()?;
+    UI.lock().unwrap().tree_extras.iter().find(|t| t.0 == owner && t.1 == id).map(|t| (t.2, t.3))
+}
+
+/// The mod tree to show on the SKILLS page now: owner, id, version, nodes, links.
+pub fn shown_tree() -> Option<(String, String, u64, Vec<TreeNode>, Vec<TreeLink>)> {
+    let (owner, id) = shown_tree_key()?;
+    UI.lock().unwrap().trees.iter().find(|t| t.0 == owner && t.1 == id).cloned()
+}
+
+/// Labels of the mod tabs and whether each one's page is open.
+pub fn mod_tabs() -> Vec<(String, bool, Option<char>)> {
+    let open = if mods_page_open() { PAGE_TAB.load(Ordering::Relaxed) } else { NO_TAB };
+    UI.lock().unwrap().tabs.iter().enumerate().map(|(i, t)| (t.2.clone(), open == i as u64, t.3)).collect()
+}
+
+/// The key letter of a mod's tab (none while the UI state is busy).
+pub fn key_of_tab(owner: &str, id: &str) -> Option<char> {
+    UI.try_lock().ok()?.tabs.iter().find(|t| t.0 == owner && t.1 == id)?.3
+}
+
+/// The letter that opens a mod tab: `shroudlink_keys.json` `{"<tab id>": "P"}` (an empty
+/// string: none), else the mod's suggestion; never the MODS key.
+fn tab_key(id: &str, suggested: &str) -> Option<char> {
+    let chosen = crate::input::key_settings()[id].as_str().unwrap_or(suggested);
+    chosen.chars().next().map(|c| c.to_ascii_uppercase()).filter(|c| c.is_ascii_uppercase() && *c != crate::input::mods_key())
+}
+
+fn publish_tab_keys(tabs: &[(String, String, String, Option<char>)]) {
+    crate::input::set_tab_keys(tabs.iter().filter_map(|t| t.3).fold(0, |m, c| m | 1 << (c as u32 - 'A' as u32)));
+}
+
+/// A mod tab was clicked: its page opens (a second click closes it).
+pub fn mod_tab_clicked(index: usize) {
+    if mods_page_open() && PAGE_TAB.load(Ordering::Relaxed) == index as u64 {
+        set_page_open(false);
+        return;
+    }
+    let Some((owner, id, label, _)) = UI.lock().unwrap().tabs.get(index).cloned() else { return };
+    log!("ui: {owner} tab '{label}' opened");
+    PAGE_TAB.store(index as u64, Ordering::Relaxed);
+    PAGE_OPEN.store(true, Ordering::Relaxed);
+    save_page();
+    crate::link::send(UiEvent { window: String::new(), node: id, event: Event::Menu }.to_message(&owner));
+}
+
 /// Draws the MODS tab inside the player menu tab row (called from the tab widget hook)
 /// when the game cannot draw it as one of its own tabs (`native::draw_native_mods_tab`).
 pub fn draw_mods_tab(api: &Api) {
@@ -204,7 +288,13 @@ pub fn draw_mods_tab(api: &Api) {
         let clicked = api.text_button(label, STYLE_TOP_TAB, shroudlink::string_id(b"shroudlinkModsTab"));
         api.close_frame(&mut tab);
         if clicked {
-            set_page_open(!mods_page_open());
+            mods_tab_clicked();
+        }
+        for (i, (label, open, _)) in mod_tabs().into_iter().enumerate() {
+            let label = if open { format!("» {label} «") } else { label };
+            if api.text_button(&label, STYLE_TOP_TAB, shroudlink::string_id(format!("shroudlinkModTab{i}").as_bytes())) {
+                mod_tab_clicked(i);
+            }
         }
     }
 }
@@ -214,14 +304,23 @@ pub fn mods_tab_drawn() {
     TAB_FRAME.store(FRAME.load(Ordering::Relaxed), Ordering::Relaxed);
 }
 
-/// The game-drawn MODS tab was clicked.
+/// The MODS tab was clicked: its page opens or closes; from a mod tab's page it switches
+/// to the MODS page.
 pub fn mods_tab_clicked() {
-    set_page_open(!mods_page_open());
+    if mods_page_open() && PAGE_TAB.load(Ordering::Relaxed) != NO_TAB {
+        PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
+        set_page_open(true);
+    } else {
+        set_page_open(!mods_page_open());
+    }
 }
 
 /// Opens or closes the MODS page in the player menu (as a click on its tab does).
 fn set_page_open(open: bool) {
     PAGE_OPEN.store(open, Ordering::Relaxed);
+    if !open {
+        PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
+    }
     save_page();
     if open {
         if let Some((owner, entry)) = UI.lock().unwrap().menu.get(PAGE_SELECTED.load(Ordering::Relaxed) as usize).cloned() {
@@ -234,12 +333,13 @@ fn set_page_open(open: bool) {
 /// player menu shows that tab's page again.
 pub fn game_tab_chosen() {
     PAGE_OPEN.store(false, Ordering::Relaxed);
+    PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
     save_page();
 }
 
-/// The MODS key was pressed while playing: the player menu is opening, the MODS page
-/// follows (until this time).
-static OPEN_WITH_MENU: Mutex<Option<Instant>> = Mutex::new(None);
+/// The MODS key (None) or a mod tab's key (its index) was pressed while playing: the player
+/// menu is opening, that page follows (until this time).
+static OPEN_WITH_MENU: Mutex<Option<(Instant, Option<usize>)>> = Mutex::new(None);
 
 fn handle(message: &Value) {
     let mut m = message.clone();
@@ -296,6 +396,52 @@ fn handle(message: &Value) {
                 (None, true) => {}
             }
         }
+        ToClient::Tab { owner, id, label, key } => {
+            let at = ui.tabs.iter().position(|t| t.0 == owner && t.1 == id);
+            let key = tab_key(&id, &key);
+            match (at, label.is_empty()) {
+                (Some(i), true) => {
+                    ui.tabs.remove(i);
+                    PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
+                }
+                (Some(i), false) => {
+                    ui.tabs[i].2 = label;
+                    ui.tabs[i].3 = key;
+                }
+                (None, false) => {
+                    log!("ui: {owner} adds the tab '{label}' (key {key:?})");
+                    ui.tabs.push((owner, id, label, key));
+                }
+                (None, true) => {}
+            }
+            publish_tab_keys(&ui.tabs);
+        }
+        ToClient::SkillTree { owner, id, nodes, links, points, tint } => {
+            ui.trees.retain(|t| !(t.0 == owner && t.1 == id));
+            ui.tree_extras.retain(|t| !(t.0 == owner && t.1 == id));
+            if !nodes.is_empty() {
+                ui.tree_extras.push((owner.clone(), id.clone(), points, tint));
+                let version = TREE_VERSION.fetch_add(1, Ordering::Relaxed);
+                ui.trees.push((owner, id, version, nodes, links));
+            }
+        }
+        ToClient::StationTile { owner, station, id, title, description } => {
+            drop(ui);
+            if station == shroudlink::ui::STATION_FLAME_ALTAR {
+                crate::station::set_tile(crate::station::Tile { owner, id, title, description });
+            } else {
+                log!("ui: {owner} wants a tile at the unknown station '{station}'");
+            }
+        }
+        ToClient::ReskillTree { owner, id } => {
+            drop(ui);
+            crate::station::open_tree(&owner, &id);
+        }
+        ToClient::LevelBar { owner, label, level, xp, required, hint, hint_tab, color } => {
+            let color = crate::levelbar::parse_color(&color);
+            crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required, hint, hint_tab, color })
+        }
+        ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {
             log!("ui: {owner} notifies \"{text}\"");
             if !crate::switches::is_on(&owner) {
@@ -362,6 +508,8 @@ pub fn draw(api: &Api) {
             ui.last_screen = screen;
         }
         if screen == 0 {
+            // between sessions: the next server may not send a level
+            crate::levelbar::clear();
             return;
         }
         let frame = FRAME.fetch_add(1, Ordering::Relaxed);
@@ -375,19 +523,39 @@ pub fn draw(api: &Api) {
                 ui = UI.lock().unwrap();
             } else if screen == SCREEN_GAMEPLAY {
                 crate::input::press_menu_key();
-                *OPEN_WITH_MENU.lock().unwrap() = Some(Instant::now() + Duration::from_secs(2));
+                *OPEN_WITH_MENU.lock().unwrap() = Some((Instant::now() + Duration::from_secs(2), None));
             }
         }
-        let waiting = OPEN_WITH_MENU.lock().unwrap().filter(|until| Instant::now() < *until);
-        if waiting.is_some() && menu_visible {
+        // a mod tab's key: its page, the same way
+        let pressed = crate::input::take_tab_keys();
+        if pressed != 0 {
+            let tab = ui.tabs.iter().position(|t| t.3.is_some_and(|c| pressed & 1 << (c as u32 - 'A' as u32) != 0));
+            log!("ui: tab key for tab {tab:?} on screen {screen:#04x}, menu {menu_visible}");
+            if let Some(i) = tab {
+                if menu_visible {
+                    drop(ui);
+                    mod_tab_clicked(i);
+                    ui = UI.lock().unwrap();
+                } else if screen == SCREEN_GAMEPLAY {
+                    crate::input::press_menu_key();
+                    *OPEN_WITH_MENU.lock().unwrap() = Some((Instant::now() + Duration::from_secs(2), Some(i)));
+                }
+            }
+        }
+        let waiting = OPEN_WITH_MENU.lock().unwrap().filter(|(until, _)| Instant::now() < *until);
+        if let Some((_, target)) = waiting.filter(|_| menu_visible) {
             *OPEN_WITH_MENU.lock().unwrap() = None;
             drop(ui);
-            set_page_open(true);
+            match target {
+                Some(i) => mod_tab_clicked(i),
+                None => set_page_open(true),
+            }
             ui = UI.lock().unwrap();
         }
         if mods_page_open() && !menu_visible {
             // player menu closed (a game tab chosen closes the page in the player menu hook)
             PAGE_OPEN.store(false, Ordering::Relaxed);
+            PAGE_TAB.store(NO_TAB, Ordering::Relaxed);
             save_page();
         }
         let page = mods_page_open() && menu_visible;
@@ -408,13 +576,19 @@ pub fn draw(api: &Api) {
             crate::input::set_focus(false);
         }
         ui.notes.retain(|(_, at)| at.elapsed() < Duration::from_secs(NOTE_SECONDS));
+        // a mod tree's tab shows the game's SKILLS page itself: nothing of ours over it
+        let tree_page = ui.tabs.get(PAGE_TAB.load(Ordering::Relaxed) as usize).is_some_and(|t| ui.trees.iter().any(|tr| tr.0 == t.0 && tr.1 == t.1));
         unsafe {
-            if page {
+            if page && tree_page {
+            } else if page {
                 draw_page(&mut d, &mut ui, &mut pending);
                 // the game's tooltip opens its own layer above the page
                 api.draw_item_tip();
             } else {
                 draw_huds(&mut d, &mut ui, screen != SCREEN_GAMEPLAY);
+                if screen == SCREEN_GAMEPLAY {
+                    draw_updraft_count(api, frame);
+                }
             }
             draw_notes(&mut d, &mut ui.notes, screen != SCREEN_GAMEPLAY);
         }
@@ -543,11 +717,15 @@ unsafe fn draw_notes(d: &mut Draw, notes: &mut Vec<(String, Instant)>, over_menu
 static HUD_POSITIONS: Mutex<Option<serde_json::Map<String, Value>>> = Mutex::new(None);
 
 fn hud_offset(key: &str) -> (f32, f32) {
+    hud_offset_or(key, HUD_OFFSET)
+}
+
+fn hud_offset_or(key: &str, default: (f32, f32)) -> (f32, f32) {
     let mut positions = HUD_POSITIONS.lock().unwrap();
     let positions = positions.get_or_insert_with(|| {
         std::fs::read_to_string(chestsort_common::game_dir().join(HUD_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     });
-    positions.get(key).and_then(|v| Some((v.get(0)?.as_f64()? as f32, v.get(1)?.as_f64()? as f32))).unwrap_or(HUD_OFFSET)
+    positions.get(key).and_then(|v| Some((v.get(0)?.as_f64()? as f32, v.get(1)?.as_f64()? as f32))).unwrap_or(default)
 }
 
 fn set_hud_offset(key: &str, (right, bottom): (f32, f32), save: bool) {
@@ -624,6 +802,103 @@ unsafe fn draw_huds(d: &mut Draw, ui: &mut UiState, menu: bool) {
     }
 }
 
+/// Called by the game's hint widget right after it drew the hint for `action`. The
+/// glider's "Updraft" hint (Jump, action 10) tells that the player glides; the count is
+/// drawn by `draw_updraft_count`. Frames opened here are laid out into the row but never
+/// drawn (measured 2026-12-07: placed on the game's own label, invisible), so nothing
+/// of ours goes into the row itself.
+pub fn after_hint(_api: &Api, action: u8) {
+    const JUMP: u8 = 10;
+    if action == JUMP {
+        UPDRAFT_HINT.store(FRAME.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+}
+
+/// The UI frame in which the game last drew the Updraft hint (0: never).
+static UPDRAFT_HINT: AtomicU64 = AtomicU64::new(0);
+
+/// "×2", or "×1 (6 s)" while one recharges.
+fn updraft_text(left: u32, progress: f32) -> String {
+    let seconds = crate::movement::recharge_seconds();
+    if progress > 0.0 && seconds > 0.0 {
+        format!("×{left} ({:.0} s)", (seconds * (1.0 - progress)).ceil())
+    } else {
+        format!("×{left}")
+    }
+}
+
+/// Logs what the updraft count says when it changes (in game checks need it).
+fn log_updraft_text(text: &str) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
+    if *last != text {
+        log!("ui: updraft count {text}");
+        *last = text.to_owned();
+    }
+}
+
+/// The updrafts left, and the recharge of the next, on the game's round updraft icon
+/// above the key hints, while the game shows its Updraft hint (gliding) or one recharges:
+/// the count as a badge at the icon's lower right, and under the icon a thin bar that
+/// fills up as the next updraft comes back. The game's own ring around the icon
+/// (`FbUiHudPlayerStatus.updraftCircularBar`) is drawn by code not found yet, so these
+/// are boxes of our own. Frames put into the game's row of key hints are never drawn.
+unsafe fn draw_updraft_count(api: &Api, frame: u64) {
+    let Some((left, progress)) = crate::movement::updrafts() else { return };
+    let gliding = frame.saturating_sub(UPDRAFT_HINT.load(Ordering::Relaxed)) <= HINT_FRAMES;
+    if !gliding && progress <= 0.0 {
+        return;
+    }
+    log_updraft_text(&updraft_text(left, progress));
+    let mut layer = Layer::new();
+    let root = api.begin_layer(&mut layer, &UiStr::name("shroudlinkUpdraftCount"), LAYER_HUD);
+    let mut root_frame = Frame::new();
+    api.open_root(&mut root_frame, root);
+    let screen = api.rect(&root_frame);
+    let (cx, cy) = (screen[2] / 2.0 + UPDRAFT_ICON.0, screen[3] * UPDRAFT_ICON.1);
+    if progress > 0.0 {
+        let (x, y, w) = (cx - RECHARGE_BAR.0 / 2.0, cy + UPDRAFT_ICON_RADIUS + RECHARGE_BAR_GAP, RECHARGE_BAR.0);
+        api.fill(&mut root_frame, [x - 1.0, y - 1.0, w + 2.0, RECHARGE_BAR.1 + 2.0], BADGE_COLOUR);
+        api.fill(&mut root_frame, [x, y, (w * progress.min(1.0)).max(1.0), RECHARGE_BAR.1], RECHARGE_COLOUR);
+    }
+    let (bx, by) = (cx + UPDRAFT_ICON_RADIUS * 0.55, cy + UPDRAFT_ICON_RADIUS * 0.55 - BADGE_SIZE / 2.0);
+    api.fill(&mut root_frame, [bx, by, BADGE_SIZE, BADGE_SIZE], BADGE_COLOUR);
+    let mut column = Frame::new();
+    api.open_column(&mut column, &UiStr::name("shroudlinkUpdraftBadgeAt"), 0.0);
+    api.set_alignment(&column, 0x0101);
+    api.set_padding(&column, [bx, by, 0.0, 0.0]);
+    let mut badge = Frame::new();
+    api.open_column(&mut badge, &UiStr::name("shroudlinkUpdraftBadge"), 0.0);
+    api.set_size(&badge, BADGE_SIZE, BADGE_SIZE);
+    let mut fit = Frame::new();
+    api.open_column(&mut fit, &UiStr::name("shroudlinkUpdraftBadgeText"), 0.0);
+    api.set_alignment(&fit, 0x0202);
+    api.text(&left.to_string(), STYLE_TITLE);
+    api.close_frame(&mut fit);
+    api.close_frame(&mut badge);
+    api.close_frame(&mut column);
+    api.close_frame(&mut root_frame);
+    api.end_layer(&mut layer);
+}
+
+/// the count's badge: side, and its colour (dark, translucent; 0xAARRGGBB with equal
+/// channels, so the order of red and blue does not matter)
+const BADGE_SIZE: f32 = 26.0;
+const BADGE_COLOUR: u32 = 0xc018_1818;
+/// the recharge bar under the icon (width, height), its gap to the icon, and its colour
+/// (pale green like the icon; red and blue equal)
+const RECHARGE_BAR: (f32, f32) = (64.0, 5.0);
+const RECHARGE_BAR_GAP: f32 = 4.0;
+const RECHARGE_COLOUR: u32 = 0xf0a8_f0a8;
+
+/// UI frames after the last Updraft hint in which it still counts as shown
+const HINT_FRAMES: u64 = 3;
+/// the glider's round updraft icon above the key hints: its centre from the screen's
+/// centre line and as a share of the height (964, 847 of 1920 x 1080, measured), radius
+const UPDRAFT_ICON: (f32, f32) = (4.0, 847.2 / 1080.0);
+const UPDRAFT_ICON_RADIUS: f32 = 36.0;
+
+
 /// `text` cut to `max` characters, with an ellipsis.
 fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
@@ -681,6 +956,36 @@ pub fn before_backpack_grid(api: &Api) {
     }
     for (owner, event) in pending.events {
         log!("ui: section event {owner}/{}/{} {:?}", event.window, event.node, event.event);
+        crate::link::send(event.to_message(&owner));
+    }
+}
+
+/// Size of a station tile's page (UI units), where the game's Reskill page would be.
+const STATION_PAGE: (f32, f32) = (760.0, 620.0);
+
+/// A mod tile's page at a station (`station.rs`): the owner's window `id`, drawn by the
+/// game's page builder in place of its own page.
+pub fn draw_station_page(api: &Api, owner: &str, id: &str) {
+    let mut d = Draw { api, next_key: 0 };
+    let mut pending = Pending { events: Vec::new(), closed: Vec::new() };
+    {
+        let mut ui = UI.lock().unwrap();
+        unsafe {
+            let mut column = Frame::new();
+            api.open_column(&mut column, &ident("shroudlinkStationPage", &format!("{owner}/{id}"), 0), SPACING);
+            api.set_size(&column, STATION_PAGE.0, STATION_PAGE.1);
+            let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| w.owner == owner && w.window.id == id).collect();
+            if shown.is_empty() {
+                api.text("...", STYLE_TAB_TEXT);
+            } else {
+                page::draw_windows(&mut d, owner, &mut shown, STATION_PAGE.0, STATION_PAGE.1, &mut pending.events);
+            }
+            api.close_frame(&mut column);
+            api.draw_item_tip();
+        }
+    }
+    for (owner, event) in pending.events {
+        log!("ui: station event {owner}/{}/{} {:?}", event.window, event.node, event.event);
         crate::link::send(event.to_message(&owner));
     }
 }
@@ -807,6 +1112,35 @@ unsafe fn draw_page(d: &mut Draw, ui: &mut UiState, pending: &mut Pending) {
     // opaque: the game's own tab is drawn behind the page
     api.background(&mut page, PAGE_STYLE, PAGE_ALPHA);
 
+    // a mod tab's page: that mod's windows alone, over the full width; a mod tree is drawn
+    // by the game's SKILLS page instead (skilltree.rs)
+    let tab = ui.tabs.get(PAGE_TAB.load(Ordering::Relaxed) as usize).cloned();
+    if tab.as_ref().is_some_and(|t| ui.trees.iter().any(|tr| tr.0 == t.0 && tr.1 == t.1)) {
+        api.close_frame(&mut page);
+        api.close_frame(&mut column);
+        api.close_frame(&mut root_frame);
+        api.end_layer(&mut layer);
+        return;
+    }
+    if let Some((owner, _, label, _)) = tab {
+        let width = PAGE_WIDTH - PADDING[0] - PADDING[2];
+        let mut content = Frame::new();
+        api.open_column(&mut content, &d.key("shroudlinkTabContent"), SPACING);
+        api.set_size(&content, width, PAGE_HEIGHT - PADDING[1] - PADDING[3]);
+        if crate::switches::is_on(&owner) {
+            let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| w.owner == owner && !crate::station::is_page(&w.owner, &w.window.id)).collect();
+            page::draw_windows(d, &owner, &mut shown, width, PAGE_HEIGHT - PADDING[1] - PADDING[3] - 10.0, &mut pending.events);
+        } else {
+            api.text(&format!("{label} is switched off on this PC: switch it on in MODS."), STYLE_TITLE);
+        }
+        api.close_frame(&mut content);
+        api.close_frame(&mut page);
+        api.close_frame(&mut column);
+        api.close_frame(&mut root_frame);
+        api.end_layer(&mut layer);
+        return;
+    }
+
 
     // left: one entry per mod menu item
     let mut list = Frame::new();
@@ -859,7 +1193,7 @@ unsafe fn draw_page(d: &mut Draw, ui: &mut UiState, pending: &mut Pending) {
         api.text("Its windows, panels, marks and keys are hidden here; on the server it keeps running. Click OFF to switch it on.", STYLE_TAB_TEXT);
     }
     if let Some(owner) = owner.as_ref().filter(|o| crate::switches::is_on(o)) {
-        let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| &w.owner == owner).collect();
+        let mut shown: Vec<&mut OpenWindow> = ui.windows.iter_mut().filter(|w| &w.owner == owner && !crate::station::is_page(&w.owner, &w.window.id)).collect();
         page::draw_windows(d, owner, &mut shown, width, PAGE_HEIGHT - PADDING[1] - PADDING[3] - 10.0, &mut pending.events);
     }
     api.close_frame(&mut content);

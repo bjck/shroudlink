@@ -1,15 +1,77 @@
-"""Generate mod/sdk/src/component_types.rs from the server's reflection data.
+"""Generate the SDK's component data from the server's reflection data.
 
-usage: python componenttypes.py <reflection_data.json from kfc-parser extract-types>
+usage: python -I componenttypes.py <reflection_data.json from kfc-parser extract-types>
 
-Every `keen::ecs` type derived from `keen::ecs::Component` with its `qualifiedHash` (what the
-world's component descriptor table holds, see server/src/components.rs) and size.
+- mod/sdk/src/component_types.rs: every `keen::ecs` type derived from `keen::ecs::Component`
+  with its `qualifiedHash` (what the world's component descriptor table holds, see
+  server/src/components.rs) and size.
+- mod/server/src/component_fields.tsv: the field layout of those components and of their
+  `Dynamic<Name>` twins (a component often stores only its dynamic part: the server's
+  `Locomotion` is a 456-byte `DynamicLocomotion`), every leaf field flattened to a path
+  (`fromClient.digitalInput`, `currentAction.playbackContext.followUps[2].wasTriggered`)
+  with offset, size and kind. The core reads it for `World::field` / `set_field`.
+
+Run it after a game update (with the new build's reflection data); a new core then serves
+the new offsets to every mod.
 """
 import json
 import sys
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "mod" / "sdk" / "src" / "component_types.rs"
+MOD = Path(__file__).resolve().parents[2] / "mod"
+OUT = MOD / "sdk" / "src" / "component_types.rs"
+# in the core, not in every mod: a game update that moves an offset then needs only a new core
+FIELDS = MOD / "server" / "src" / "component_fields.tsv"
+
+# leaf kinds by primitive type
+KINDS = {
+    "UINT8": "u8", "UINT16": "u16", "UINT32": "u32", "UINT64": "u64",
+    "SINT8": "i8", "SINT16": "i16", "SINT32": "i32", "SINT64": "i64",
+    "FLOAT32": "f32", "FLOAT64": "f64", "BOOL": "bool", "GUID": "guid",
+    "ENUM": "enum", "BITMASK8": "bits", "BITMASK16": "bits", "BITMASK32": "bits", "BITMASK64": "bits",
+}
+# static arrays longer than this are cut (big buffers, not fields a mod reads one by one)
+MAX_ARRAY = 16
+MAX_DEPTH = 8
+
+
+def flatten(by_index, t, base=0, path="", depth=0):
+    """(offset, path, size, kind) of every leaf of a struct, base classes included."""
+    if depth > MAX_DEPTH:
+        return []
+    rows = []
+    parent = by_index.get(t.get("innerType"))
+    if parent and parent["primitiveType"] == "STRUCT":
+        rows += flatten(by_index, parent, base, path, depth + 1)
+    for f in sorted((t.get("structFields") or {}).values(), key=lambda f: f["dataOffset"]):
+        rows += leaf(by_index, f["type"], base + f["dataOffset"], f"{path}{f['name']}", depth + 1)
+    return rows
+
+
+def leaf(by_index, idx, at, path, depth):
+    t = by_index.get(idx)
+    if t is None:
+        return []
+    p = t["primitiveType"]
+    if p == "TYPEDEF" and "innerType" in t:
+        inner = by_index.get(t["innerType"])
+        # a typedef of a struct (Time, SequenceResourceId …) is laid out by its content
+        return leaf(by_index, t["innerType"], at, path, depth) if inner else []
+    if p in KINDS:
+        return [(at, path, t["size"], KINDS[p])]
+    if p == "OBJECT_REFERENCE":
+        # a resource reference is its 16-byte guid, stored inline
+        return [(at, path, t["size"], "ref")]
+    if p == "STRUCT":
+        return flatten(by_index, t, at, path + ".", depth)
+    if p == "STATIC_ARRAY" and "innerType" in t:
+        count = t.get("fieldCount") or 0
+        element = by_index.get(t["innerType"])
+        if not element or count == 0 or count > MAX_ARRAY:
+            return [(at, path, t["size"], "bytes")]
+        return [r for i in range(count) for r in leaf(by_index, t["innerType"], at + i * element["size"], f"{path}[{i}]", depth)]
+    # blob arrays, variants: pointers into other memory, not readable as values
+    return []
 
 
 def main():
@@ -17,6 +79,7 @@ def main():
         raise SystemExit(__doc__)
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     by_index = {t["index"]: t for t in data["types"]}
+    by_name = {t["qualifiedName"]: t for t in data["types"]}
 
     def is_component(t, depth=0):
         if t["qualifiedName"] == "keen::ecs::Component":
@@ -24,18 +87,13 @@ def main():
         inner = t.get("innerType")
         return depth < 8 and inner in by_index and is_component(by_index[inner], depth + 1)
 
-    rows = sorted(
-        {
-            (t["qualifiedHash"], t["qualifiedName"].split("::")[-1], t["size"])
-            for t in data["types"]
-            if t["qualifiedName"].startswith("keen::ecs::") and t["qualifiedName"] != "keen::ecs::Component" and is_component(t)
-        }
-    )
+    components = [t for t in data["types"] if t["qualifiedName"].startswith("keen::ecs::") and t["qualifiedName"] != "keen::ecs::Component" and is_component(t)]
+    rows = sorted({(t["qualifiedHash"], t["name"], t["size"]) for t in components})
     lines = [
         "//! Component types of the server ECS, generated by research/scripts/componenttypes.py",
         "//! from the game's reflection data: `qualifiedHash` (the id in the world's component",
-        "//! descriptor table), the type name and its size in bytes. Field layouts are in the",
-        "//! reflection data (research/scripts/reflect.py).",
+        "//! descriptor table), the type name and its size in bytes. Field layouts are in",
+        "//! component_fields.tsv (`components::layout`).",
         "",
         "pub const COMPONENT_TYPES: &[(u32, &str, u16)] = &[",
         *[f'    ({h:#010x}, "{n}", {s}),' for h, n, s in rows],
@@ -44,6 +102,23 @@ def main():
     ]
     OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"{len(rows)} component types -> {OUT}")
+
+    # layouts: each component and its Dynamic twin; "=Name size" then "path offset size kind"
+    layouts = []
+    for t in sorted(components, key=lambda t: t["name"]):
+        for lt in (t, by_name.get(f"keen::ecs::Dynamic{t['name']}")):
+            if lt is None or any(l[0] == lt["name"] for l in layouts):
+                continue
+            fields = flatten(by_index, lt)
+            seen = set()
+            fields = [f for f in fields if not (f[1] in seen or seen.add(f[1]))]
+            layouts.append((lt["name"], lt["size"], fields))
+    out = [f"# generated by research/scripts/componenttypes.py from the game's reflection data ({data.get('version', '?')})"]
+    for name, size, fields in layouts:
+        out.append(f"={name}\t{size}")
+        out += [f"{path}\t{at}\t{size}\t{kind}" for at, path, size, kind in fields]
+    FIELDS.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+    print(f"{len(layouts)} layouts, {sum(len(l[2]) for l in layouts)} fields -> {FIELDS} ({FIELDS.stat().st_size // 1024} KiB)")
 
 
 if __name__ == "__main__":
