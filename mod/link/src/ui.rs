@@ -229,8 +229,10 @@ pub enum ToClient {
     /// The owner's own level in the game's level displays (the CHARACTER page's level line
     /// and bar, the attributes screen's CHARACTER LEVEL and experience), e.g. a level past the
     /// game's cap: `label` replaces the word "Level" there (upper-cased in the header),
-    /// `xp` of `required` fills the bar. An empty label gives the displays back to the game.
-    /// Older addons ignore it.
+    /// `xp` of `required` fills the bar. While it is shown, the game's level-up banner shows
+    /// `level` too, and `hint` (if not empty) replaces its "Invest Skill Points", with the key
+    /// of the owner's tab `hint_tab` (its `Tab` id) in place of the skills key. An empty
+    /// label gives the displays back to the game. Older addons ignore it.
     LevelBar {
         owner: String,
         label: String,
@@ -240,6 +242,10 @@ pub enum ToClient {
         xp: u64,
         #[serde(default)]
         required: u64,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hint: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hint_tab: String,
     },
 }
 

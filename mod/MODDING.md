@@ -82,9 +82,10 @@ A mod can:
   `node` = the node id and the event `unlearn`; Back returns to the page.
   `mods/ascension` takes Paragon ranks back there, laid out like the game's Reskill page.
 - show a **level of its own in the game's level displays** (`LevelBar { label, level, xp,
-  required }`): the CHARACTER page's "Level 50" line and bar and the All Attributes screen's
-  CHARACTER LEVEL, badge and experience then read the mod's label, level and XP; an empty
-  label gives them back to the game. Only those two displays change (enemy level colours
+  required, hint }`): the CHARACTER page's "Level 50" line and bar and the All Attributes screen's
+  CHARACTER LEVEL, badge and experience then read the mod's label, level and XP, and the
+  game's LEVEL UP! banner shows the mod's level, with `hint` in place of "Invest Skill
+  Points" and the key of the mod's tab `hint_tab`; an empty label gives them back to the game. Only those two displays change (enemy level colours
   and the HUD keep the real level). `mods/ascension` shows Ascension there at the cap. How it
   works: `docs/research/xp-bar.md`.
 - players can switch a mod off in their addon (the [X] in the MODS page list, since 0.5.0):
@@ -95,7 +96,9 @@ A mod can:
 - react to **game events**: `game_events()` names the types (e.g. "EntityDiedEvent",
   "PickupEvent", "LevelUpEvent"), and `on_game_event` gets each occurrence;
   `event.known()` decodes the common ones. `examples/hello_mod` announces deaths and
-  level-ups.
+  level-ups. `world.raise_event(name, payload)` (host v15) queues one for the game's next
+  dispatch, as the game's own systems raise it: `mods/ascension` raises `LevelUpEvent`, and
+  the player gets the game's level-up banner and effect.
 - work with the **world** from any callback (`host.world()`): players, positions,
   teleport, any component, nearby inventories and entities with a component
   (`entities_near`), moving stacks or exact counts (`move_items`), creating and removing plain items

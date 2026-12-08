@@ -600,6 +600,15 @@ const MODS_TAB_LABEL: &str = "Mods";
 /// `KEY_OVERRIDE` value for a tab without a key: the key lookup reports none.
 const NO_KEY: u16 = u16::MAX;
 
+/// The key the key lookup reports while `f` runs: a letter, or none at all.
+pub fn with_key<R>(key: Option<char>, f: impl FnOnce() -> R) -> R {
+    let code = key.filter(char::is_ascii_uppercase).map_or(NO_KEY, |c| c as u16 - b'A' as u16 + HID_KEY_A);
+    KEY_OVERRIDE.store(code, std::sync::atomic::Ordering::Relaxed);
+    let r = f();
+    KEY_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
+    r
+}
+
 unsafe extern "system" fn hint_hook(action: u8, hint: *mut u8, a: usize, b: usize) -> usize {
     let api = API.get().unwrap();
     let r = api.hint.as_ref().unwrap().call(action, hint, a, b);

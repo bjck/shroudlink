@@ -238,6 +238,11 @@ pub fn mod_tabs() -> Vec<(String, bool, Option<char>)> {
     UI.lock().unwrap().tabs.iter().enumerate().map(|(i, t)| (t.2.clone(), open == i as u64, t.3)).collect()
 }
 
+/// The key letter of a mod's tab (none while the UI state is busy).
+pub fn key_of_tab(owner: &str, id: &str) -> Option<char> {
+    UI.try_lock().ok()?.tabs.iter().find(|t| t.0 == owner && t.1 == id)?.3
+}
+
 /// The letter that opens a mod tab: `shroudlink_keys.json` `{"<tab id>": "P"}` (an empty
 /// string: none), else the mod's suggestion; never the MODS key.
 fn tab_key(id: &str, suggested: &str) -> Option<char> {
@@ -432,7 +437,9 @@ fn handle(message: &Value) {
             drop(ui);
             crate::station::open_tree(&owner, &id);
         }
-        ToClient::LevelBar { owner, label, level, xp, required } => crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required }),
+        ToClient::LevelBar { owner, label, level, xp, required, hint, hint_tab } => {
+            crate::levelbar::set(crate::levelbar::Bar { owner, label, level, xp, required, hint, hint_tab })
+        }
         ToClient::Movement { owner, extra_jumps, extra_updrafts, updraft_recharge } => crate::movement::grant(owner, extra_jumps, extra_updrafts, updraft_recharge),
         ToClient::Notify { owner, text } => {
             log!("ui: {owner} notifies \"{text}\"");

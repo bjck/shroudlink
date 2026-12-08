@@ -42,3 +42,16 @@ loca hook (`skilltree::loca_hook`) maps "Level" to "Ascension" and "CHARACTER LE
 "ASCENSION". The fields are u16: past 65535 the addon scales XP and required XP down
 together (the bar stays right; the attributes screen's "%d / %d" then shows the scaled
 numbers, from about Ascension 475). The bar animates, so it may slide once when the values switch.
+
+## The level-up banner
+
+A server-raised `LevelUpEvent` (hash 0x4183785e, 0x38 bytes: +0 header copied from the XP
+event, +8 WorldPosition, +0x20 player, +0x28 duration ns, +0x30 level; its one emitter is
+`player_level`) makes the client show the game's LEVEL UP! banner and effect. The client
+ignores the event's level: the banner is `drawCelebratoryMessage(rec)` (client
+`FUN_7ff7b60258a0`, `48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 18 FC FF FF`,
+called from a 16-entry record queue in `FUN_7ff7b5e86d50` for types 0, 1, 9, 10). Type 0 is
+a level-up with the "Invest Skill Points" hint (theme +0x3770, 0x0d27346c, with the skills
+key), type 1 without; `rec+0x3e` u16 is the badge's level, which the banner counts up by
+one. The addon writes the bar's level there (minus that step, measured against the cache)
+and maps the hint to the bar's `hint` while the banner draws.

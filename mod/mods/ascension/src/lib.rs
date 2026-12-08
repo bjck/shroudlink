@@ -134,6 +134,8 @@ pub struct Ascension {
     /// client -> the Ascension level, XP and XP required its level bars show (None: the
     /// game's level), and the tick it went out
     bars: HashMap<u64, (Option<(u32, u64, u64)>, u32)>,
+    /// the header of the last game XP event (see `level_up_event`)
+    xp_header: Vec<u8>,
     /// player -> the Rested slot as last seen: logged when it changes, to check Home comforts
     rested: HashMap<u32, f64>,
 }
@@ -348,6 +350,54 @@ impl Ascension {
         }
     }
 
+    /// Game XP a player earned: at the level cap it counts towards Ascension. Returns the
+    /// messages for the players.
+    fn earn(&mut self, world: &World, player: u32, amount: u32) -> Vec<(u64, Value)> {
+        let mut out = Vec::new();
+        match (world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)) {
+            (Some(level), Some(max)) if level >= max => {}
+            _ => return out,
+        }
+        let Some(account) = world.player_account(player) else {
+            if !self.warned.contains(&player) {
+                self.warned.push(player);
+                log!("ascension: player {player} is at the cap but has no Steam account known (no addon, an old addon, or no chest opened yet): XP not counted");
+            }
+            return out;
+        };
+        let a = self.accounts.entry(account).or_default();
+        let gain = a.ascension_xp(amount, &self.settings);
+        let gained = a.add_xp(gain, &self.settings);
+        self.dirty = true;
+        if gained == 0 {
+            return out;
+        }
+        let level = a.level;
+        let every = self.settings.levels_per_attribute_point.max(1);
+        let attribute = (level + 1 - gained..=level).any(|l| l % every == 0) && self.settings.points_per_level > 0;
+        log!("ascension: player {player} reached Ascension {level}");
+        // the game's own level-up (its banner and effect), raised as its player_level system raises it
+        let raised = world.position(player).is_some_and(|pos| world.raise_event("LevelUpEvent", &level_up_event(&self.xp_header, pos, player, level as i32)));
+        if let Some(client) = self.client_of(player) {
+            // the banner says the level and the Paragon point; a note says what it does not
+            let text = match (raised, attribute) {
+                (true, false) => None,
+                (true, true) => Some("+1 attribute point".to_string()),
+                (false, true) => Some(format!("Ascension {level}: +Paragon, +attribute")),
+                (false, false) => Some(format!("Ascension {level}: +Paragon point")),
+            };
+            if let Some(text) = text {
+                out.push((client, ToClient::Notify { owner: ID.into(), text }.to_message()));
+            }
+            // the tree's point counter only changes when the tree goes out again
+            out.push((client, self.paragon_tree(self.accounts.get(&account)).to_message()));
+            if let Some(&page) = self.open.get(&client) {
+                out.push((client, self.window(world, client, page).to_message()));
+            }
+        }
+        out
+    }
+
     /// At the level cap the game's level displays show Ascension: its level, and the XP
     /// towards the next one in the bar. Sent when it changes, and again now and then.
     fn send_bars(&mut self, host: &mut Host) {
@@ -376,7 +426,8 @@ impl Ascension {
                 Some(b) => ("Ascension", b),
                 None => ("", (0, 0, 0)),
             };
-            host.send(client, &ToClient::LevelBar { owner: ID.into(), label: label.into(), level, xp, required }.to_message());
+            let (hint, hint_tab) = if label.is_empty() { (String::new(), String::new()) } else { ("Invest Paragon Points".into(), "paragon".into()) };
+            host.send(client, &ToClient::LevelBar { owner: ID.into(), label: label.into(), level, xp, required, hint, hint_tab }.to_message());
         }
     }
 
@@ -511,37 +562,12 @@ impl Mod for Ascension {
 
     fn on_game_event(&mut self, events: &Events, event: &GameEvent) {
         let Some(Known::XpGained { player, amount }) = event.known() else { return };
+        // the event header of a game XP gain, for the level-up this mod raises
+        self.xp_header.clear();
+        self.xp_header.extend_from_slice(&event.data[..event.data.len().min(8)]);
         let world = events.world();
-        match (world.attribute(player, attr::LEVEL), world.attribute(player, attr::LEVEL_MAX)) {
-            (Some(level), Some(max)) if level >= max => {}
-            _ => return,
-        }
-        let Some(account) = world.player_account(player) else {
-            if !self.warned.contains(&player) {
-                self.warned.push(player);
-                log!("ascension: player {player} is at the cap but has no Steam account known (no addon, an old addon, or no chest opened yet): XP not counted");
-            }
-            return;
-        };
-        let a = self.accounts.entry(account).or_default();
-        let gain = a.ascension_xp(amount, &self.settings);
-        let gained = a.add_xp(gain, &self.settings);
-        self.dirty = true;
-        if gained > 0 {
-            let level = a.level;
-            let every = self.settings.levels_per_attribute_point.max(1);
-            let attribute = (level + 1 - gained..=level).any(|l| l % every == 0) && self.settings.points_per_level > 0;
-            log!("ascension: player {player} reached Ascension {level}");
-            if let Some(client) = self.client_of(player) {
-                let text = if attribute { format!("Ascension {level}: +Paragon, +attribute") } else { format!("Ascension {level}: +Paragon point") };
-                events.send(client, &ToClient::Notify { owner: ID.into(), text }.to_message());
-                // the tree's point counter only changes when the tree goes out again
-                let tree = self.paragon_tree(self.accounts.get(&account));
-                events.send(client, &tree.to_message());
-                if let Some(&page) = self.open.get(&client) {
-                    events.send(client, &self.window(&world, client, page).to_message());
-                }
-            }
+        for (client, message) in self.earn(&world, player, amount) {
+            events.send(client, &message);
         }
     }
 
@@ -578,6 +604,19 @@ impl Mod for Ascension {
     }
 
     fn on_message(&mut self, host: &mut Host, client: u64, message: &Value) {
+        // development: {"mod": "ascension", "op": "debug_xp", "amount": n} with the file
+        // shroudlink_ascension_debug next to the server
+        if message["op"] == "debug_xp" && std::path::Path::new("shroudlink_ascension_debug").exists() {
+            let world = host.world();
+            let amount = message["amount"].as_u64().unwrap_or(1000).min(u32::MAX as u64) as u32;
+            let out = world.player_of(client).map(|p| self.earn(&world, p, amount)).unwrap_or_default();
+            drop(world);
+            log!("ascension: debug: {amount} XP for client {client}");
+            for (c, m) in out {
+                host.send(c, &m);
+            }
+            return;
+        }
         let Some(UiEvent { window, node, event }) = UiEvent::from_message(message) else { return };
         if window == altar::PAGE {
             if let Some(action) = altar::action(&node).filter(|_| matches!(event, Event::Click { .. } | Event::Menu)) {
@@ -712,6 +751,23 @@ impl Mod for Ascension {
             self.save();
         }
     }
+}
+
+/// `keen::ecs::LevelUpEvent` (0x38 bytes): the event header (+0, copied from the XP event
+/// that caused the level), position (+8, `WorldPosition`: metres * 2^32), player (+0x20),
+/// duration (+0x28, ns), level (+0x30).
+fn level_up_event(xp_event: &[u8], pos: [f64; 3], player: u32, level: i32) -> Vec<u8> {
+    let mut e = vec![0u8; 0x38];
+    let n = xp_event.len().min(8);
+    e[..n].copy_from_slice(&xp_event[..n]);
+    for (i, m) in pos.iter().enumerate() {
+        let fixed = (m * 4_294_967_296.0) as i64;
+        e[8 + i * 8..16 + i * 8].copy_from_slice(&fixed.to_le_bytes());
+    }
+    e[0x20..0x24].copy_from_slice(&player.to_le_bytes());
+    e[0x28..0x30].copy_from_slice(&3_000_000_000i64.to_le_bytes());
+    e[0x30..0x34].copy_from_slice(&level.to_le_bytes());
+    e
 }
 
 export_mod!(Ascension);
