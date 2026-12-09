@@ -122,6 +122,7 @@ pub const COMPONENT_TYPES: &[(u32, &str, u16)] = &[
     (0x2de52955, "EnemyTestExecution", 1),
     (0x2dee5002, "FloorMaterial", 28),
     (0x2e8f5243, "InteractionQuery", 20),
+    (0x2eba3d72, "ClientLogicLauncher", 40),
     (0x2eda5629, "AnimatedCamera", 1),
     (0x2f427630, "Shelter", 40),
     (0x2f5bf675, "BodyHeat", 40),
