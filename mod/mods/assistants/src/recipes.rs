@@ -3,9 +3,13 @@
 //! `WorkshopRegistryResource` and `NpcCollection`): station recipes, which station belongs
 //! to which workshop, and which survivor workshop (and so which assistant) unlocks it.
 //! Instant recipes (0 seconds) belong to a survivor's own workshop: crafted at once.
+//! Each recipe carries what unlocks it (`RecipeInfo.knowledgeRequirement`): survivors make
+//! only what a player has unlocked.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+use shroudlink_sdk::KnowledgeQuery;
 
 const TABLE: &str = include_str!("../recipes.tsv");
 
@@ -51,6 +55,8 @@ pub struct Recipe {
     /// `RecipeInfo.waterCharges`: water taken per run, from Wells in the station's range
     /// or from the station's own tank (`ecs::Fuel`)
     pub charges: u32,
+    /// `RecipeInfo.knowledgeRequirement`: what a player must have unlocked
+    pub unlock: KnowledgeQuery,
 }
 
 impl Recipe {
@@ -97,6 +103,7 @@ impl Table {
                     }).collect(),
                     name: f[9].into(),
                     charges: num(10) as u32,
+                    unlock: f.get(11).map_or(KnowledgeQuery::default(), |u| parse_unlock(u)),
                 }),
                 "category" if f.len() >= 3 => {
                     let items = f[2].split(',').filter_map(|o| {
@@ -167,6 +174,16 @@ impl Table {
     }
 }
 
+/// `type:id:compare:operator:explicit player` (`research/scripts/recipes.py`); anything
+/// else is no condition.
+fn parse_unlock(text: &str) -> KnowledgeQuery {
+    let f: Vec<u32> = text.split(':').filter_map(|x| x.parse().ok()).collect();
+    match f[..] {
+        [kind, id, compare, op, player] => KnowledgeQuery { id, compare, op: op as u8, kind: kind as u8, player_only: player != 0, _pad: 0 },
+        _ => KnowledgeQuery::default(),
+    }
+}
+
 fn parse_input(text: &str) -> Option<Input> {
     let mut parts = text.split(':');
     let kind = parts.next()?;
@@ -219,10 +236,25 @@ mod tests {
 
     #[test]
     fn rows_parse() {
-        let t = Table::parse("recipe\t7\t3\t1.5\t10\t0\t4\titem:1:2,cat:9:3\t5:2\tThing\t5\ncategory\t9\t11:1.0,12:2.0\n");
+        let t = Table::parse("recipe\t7\t3\t1.5\t10\t0\t4\titem:1:2,cat:9:3\t5:2\tThing\t5\t3:844454296:1:2:1\ncategory\t9\t11:1.0,12:2.0\n");
         let r = t.recipe(7).unwrap();
         assert_eq!(r.inputs, vec![Input::Item { item: 1, count: 2 }, Input::Category { id: 9, count: 3 }]);
         assert_eq!((r.seconds, r.energy, r.props, r.makes(5), r.charges), (1.5, 10, 4, 2, 5));
+        assert_eq!(r.unlock, KnowledgeQuery { id: 844454296, compare: 1, op: 2, kind: KnowledgeQuery::FLAG, player_only: true, _pad: 0 });
         assert_eq!(t.categories[&9], vec![(11, 1.0), (12, 2.0)]);
+    }
+
+    #[test]
+    fn a_row_without_unlock_needs_none() {
+        let t = Table::parse("recipe\t7\t3\t1.5\t10\t0\t4\titem:1:2\t5:2\tThing\t5\n");
+        assert!(t.recipe(7).unwrap().unlock.none());
+    }
+
+    #[test]
+    fn the_generated_table_knows_what_unlocks_a_spell() {
+        let t = table();
+        let fire_ball = t.recipes.iter().find(|r| r.name == "Ammo_Spell_T7_Fire_Ball_Eternal").unwrap();
+        assert_eq!((fire_ball.unlock.kind, fire_ball.unlock.id), (KnowledgeQuery::EXTERN, 2392528119));
+        assert!(t.recipes.iter().filter(|r| !r.unlock.none()).count() > t.recipes.len() / 2);
     }
 }

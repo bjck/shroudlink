@@ -18,6 +18,28 @@ Nothing is created from nothing. The game's own station does the crafting with i
 crafting time, fuel, power, crafting props and the server's production speed, exactly
 as for a player; the assistant only does the carrying and picks the recipe.
 
+## Only unlocked recipes
+
+Survivors make only what a player has unlocked, as the game's crafting menus show it
+(a player report: the Alchemist made summon spells nobody had learnt). Each recipe in
+`recipes.tsv` / `feeding.tsv` carries its `RecipeInfo.knowledgeRequirement`, and the
+core evaluates it as the game does (`World::knowledge`, host v16, `server/src/knowledge.rs`):
+most recipes are per-player queries, evaluated for shared or personal progression
+depending on the player's own toggle.
+
+- The Orders tab lists only what the **player looking at it** has unlocked, plus a line
+  saying how many more products their recipes would add; an order is refused if the
+  ordering player has not unlocked the recipe.
+- **Production** (every work step, sub-orders for ingredients, the gardener's seedlings,
+  food for the feeders) needs the recipe unlocked for **any player in the world**: the
+  base works while someone is there, and in shared progression that is the base's own
+  progress. An order whose recipe nobody present has unlocked (one placed before this
+  check, or while only another player was online) waits as "nobody here has unlocked the
+  recipe yet"; its stations are cleared and their material goes back to the chests.
+- When the server cannot tell (the query not evaluated yet, the hook missing after a game
+  update) a recipe counts as not unlocked; with a core older than v16 every recipe counts
+  as unlocked, as before.
+
 ## Why stations, not the survivor's crafting menu
 
 The research (`docs/research/assistants.md`) changed the original plan:
