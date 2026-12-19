@@ -48,11 +48,50 @@ The rest is explained in the mod's documentation (docs/ascension.md in the sourc
 EXPERIMENTAL: stamina, movement speed and Updraft boost are checked in game; the other
 Paragon skills are marked "(experimental)" in game until they are.
 
-REQUIRES the shroudlink core (shroudlink-core.zip), and every player needs the shroudlink
-addon of the same version (shroudlink-client.zip): without it nothing is counted.
+REQUIRES the shroudlink core (shroudlink-core.zip) on the server, and every player needs
+the shroudlink addon of the same version (shroudlink-client.zip): without it nothing is
+counted. All three come from the same release; use the same version for all of them.
 
-INSTALL: unpack this zip into the server folder (where enshrouded_server.exe is), so that
-ascension.dll lands in shroudlink_mods. In singleplayer, put ascension.dll into the
-shroudlink_mods folder next to enshrouded.exe. To switch it off, remove ascension.dll: the
-attribute points and Paragon skills are gone until you put it back; nothing in your
-savegame changes.
+INSTALL ON A DEDICATED SERVER
+1. Stop the server and copy its "savegame" folder somewhere safe.
+2. Install the core once, as its README says (steam_api64.dll, see shroudlink-core.zip).
+3. Unpack this zip into the server folder, the one with enshrouded_server.exe in it.
+   ascension.dll must end up inside the shroudlink_mods folder.
+4. Start the server. shroudlink.log should say "mod 'ascension' registered".
+
+When you are done, the server folder looks like this:
+
+  Enshrouded Dedicated Server\
+    enshrouded_server.exe
+    steam_api64.dll            <- the shroudlink core (from shroudlink-core.zip)
+    steam_api64_o.dll          <- Steam's original, renamed
+    shroudlink_mods\
+      ascension.dll            <- from this zip
+      chestsort.dll            (and any other mods you use)
+    savegame\
+    shroudlink_ascension.json  <- written by the mod: everyone's progress and settings
+
+Every player puts dinput8.dll from shroudlink-client.zip next to enshrouded.exe:
+
+  Enshrouded\                  (Steam: right-click Enshrouded > Manage > Browse local files)
+    enshrouded.exe
+    dinput8.dll                <- the shroudlink addon
+
+INSTALL FOR SINGLEPLAYER
+1. Install shroudlink-singleplayer.zip as its README says.
+2. Copy ascension.dll from this zip into the shroudlink_mods folder next to enshrouded.exe.
+
+  Enshrouded\
+    enshrouded.exe
+    dinput8.dll                <- from shroudlink-singleplayer.zip
+    shroudlink_core.dll        <- from shroudlink-singleplayer.zip
+    shroudlink_mods\
+      ascension.dll            <- from this zip
+      chestsort.dll            (and the other mods of the singleplayer zip)
+
+Common mistakes: a folder "shroudlink_mods\shroudlink_mods\" (unpacked one level too deep),
+or ascension.dll lying next to enshrouded_server.exe instead of inside shroudlink_mods.
+Both mean the mod is not loaded.
+
+UNINSTALL: remove ascension.dll from shroudlink_mods. The attribute points and Paragon
+skills are gone until you put it back; nothing in your savegame changes.
