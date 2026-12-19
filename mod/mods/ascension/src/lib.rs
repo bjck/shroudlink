@@ -51,6 +51,12 @@ const RING_STEP: f32 = 360.0;
 /// The skill point emblem on the Paragon tree: purple (0xAABBGGRR; it multiplies the gold).
 const PARAGON_TINT: u32 = 0xffff_3080;
 const FILE: &str = "shroudlink_ascension.json";
+/// The oldest core Ascension works with: host ABI v15 (`raise_event`), shroudlink 0.9.0.
+/// Older cores (Kiln ships its own copy of the 0.8.0 core, v8) answer no player account,
+/// so nothing would be counted.
+const NEEDS_HOST: u32 = 15;
+/// What players and the log read on an older core.
+const OLD_CORE: &str = "The server's shroudlink core is too old for Ascension: it needs shroudlink 0.9.0 or newer on the server. Kiln servers run Kiln's own copy of the core, which is older.";
 /// ticks (about seconds) between saves of new XP
 const SAVE_EVERY: u32 = 30;
 /// ticks between repeats of an unchanged level bar (an addon between sessions drops it)
@@ -281,6 +287,7 @@ impl Ascension {
         let player = self.players.get(&client).copied();
         let account = player.and_then(|p| world.player_account(p));
         match (player, account) {
+            _ if world.host_version() < NEEDS_HOST => content.push(Node::Text { text: OLD_CORE.into() }),
             (None, _) => content.push(Node::Text { text: "Open any chest once, so the server knows which player you are.".into() }),
             (Some(_), None) => content.push(Node::Text { text: "Your shroudlink addon is too old to keep Ascension: please update it.".into() }),
             (Some(p), Some(account)) => {
@@ -699,6 +706,9 @@ impl Mod for Ascension {
     fn on_tick(&mut self, host: &mut Host) {
         self.ticks += 1;
         let world = host.world();
+        if self.ticks == 1 && world.host_version() < NEEDS_HOST {
+            log!("ascension: host v{} - {OLD_CORE}", world.host_version());
+        }
         let mut wrote = false;
         for client in self.clients.clone() {
             let Some(player) = world.player_of(client) else { continue };
