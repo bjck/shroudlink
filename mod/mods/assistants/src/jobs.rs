@@ -308,8 +308,8 @@ pub fn feed(base: &dyn Base, farmer: u32, job: &mut Job) -> u32 {
             }
         }
         if put == 0 {
-            put = make_food(base, &chests, feeder, food).unwrap_or_else(|missing| {
-                short = Some(format!("needs {} for {}", missing, crate::names::item(food)));
+            put = make_food(base, &chests, feeder, food).unwrap_or_else(|why| {
+                short = Some(why);
                 0
             });
         }
@@ -333,7 +333,10 @@ pub fn feed(base: &dyn Base, farmer: u32, job: &mut Job) -> u32 {
 /// Makes one batch of `food` into `feeder` from the chests; Err(what is missing).
 fn make_food(base: &dyn Base, chests: &[u32], feeder: u32, food: u32) -> Result<u32, String> {
     let feeding = crate::feeding::data();
-    let recipe = feeding.recipe(food).ok_or_else(|| "a recipe".to_string())?;
+    let recipe = feeding.recipe(food).ok_or_else(|| format!("needs a recipe for {}", crate::names::item(food)))?;
+    if !base.unlocked(recipe) {
+        return Err(format!("nobody here has unlocked the recipe for {} yet", crate::names::item(food)));
+    }
     let mut stock = crate::planner::Counts::new();
     for &c in chests {
         for s in base.slots(c).into_iter().filter(|s| s.count != 0) {
@@ -343,7 +346,7 @@ fn make_food(base: &dyn Base, chests: &[u32], feeder: u32, food: u32) -> Result<
     let plan = crate::planner::feed(&feeding.table, recipe, 1, &crate::planner::Counts::new(), &stock);
     if plan.runs == 0 {
         let missing: Vec<String> = plan.missing.iter().map(|&(i, n)| format!("{n} {}", crate::names::item(i))).collect();
-        return Err(missing.join(", "));
+        return Err(format!("needs {} for {}", missing.join(", "), crate::names::item(food)));
     }
     for &(item, count) in &plan.moves {
         let mut left = count;
@@ -494,6 +497,12 @@ mod tests {
         base.feeders.push((502, yak_feeder));
         feed(&base, GARDENER, &mut job);
         assert!(job.status.starts_with("needs "), "{}", job.status);
+        // food nobody has unlocked is not made, even from the ingredients
+        base.chest(CHEST, 48, &yak);
+        base.locked.borrow_mut().push(feeding.recipe(yak_food).unwrap().id);
+        feed(&base, GARDENER, &mut job);
+        assert_eq!(base.count(502, yak_food), 0);
+        assert!(job.status.starts_with("nobody here has unlocked"), "{}", job.status);
     }
 
     #[test]

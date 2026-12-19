@@ -39,6 +39,8 @@ pub enum Feature {
     Movement,
     /// one-shot saves from death for mods (`server/src/death.rs`)
     Death,
+    /// knowledge conditions for mods: unlocked recipes, quest progress (`server/src/knowledge.rs`)
+    Knowledge,
 }
 
 impl Feature {
@@ -55,6 +57,7 @@ impl Feature {
             Feature::Loot => "loot",
             Feature::Movement => "movement",
             Feature::Death => "death",
+            Feature::Knowledge => "knowledge",
         }
     }
 }
@@ -108,6 +111,9 @@ pub const POINTS: &[HookPoint] = &[
     // FUN_14008a5a0(system): the death system (health below 1: Dead, EntityDiedEvent)
     HookPoint { name: "death_system", feature: Feature::Death, signature: "40 55 56 48 8D 6C 24 E8 48 81 EC 18 01 00 00 41 B8 88 00 00 00" },
     HookPoint { name: "glider", feature: Feature::Movement, signature: "48 89 4C 24 08 55 53 48 8D AC 24 C8 F5 FF FF 48 81 EC 38 0B 00 00 41 B8 C8 05 00 00 48 8D 55 F0 48 8B D9 E8" },
+    // FUN_140a25180(queries, store): the world knowledge query update, every frame; its
+    // calls give the query evaluator and through it the knowledge lookups and comparison
+    HookPoint { name: "knowledge_queries", feature: Feature::Knowledge, signature: "48 8B C4 53 41 54 48 81 EC 88 00 00 00 48 83 79 40 00 4C 8B E2 48 8B D9 0F 84 ?? ?? ?? ?? 48 89 78 E0" },
     // FUN_14003fb40(ctx): zeroes an inventory context. Build 27094742 reordered its stores
     // (same layout up to +0x71a8), so the signature starts at the new first stores.
     HookPoint { name: "init_ctx", feature: Feature::WorldContext, signature: "33 D2 48 8D 81 18 01 00 00 88 91 8C 00 00 00 88 91 B0 00 00 00 48 89 91 E0 00 00 00 48 89 11 48 89 51 08" },
@@ -162,7 +168,7 @@ pub fn disable(feature: Feature, reason: String) {
     registry().disabled.insert(feature, reason);
 }
 
-pub const FEATURES: &[Feature] = &[Feature::Channel, Feature::Inventory, Feature::MoveAll, Feature::GameEvents, Feature::WorldContext, Feature::Buffs, Feature::Items, Feature::Attributes, Feature::Loot, Feature::Movement, Feature::Death];
+pub const FEATURES: &[Feature] = &[Feature::Channel, Feature::Inventory, Feature::MoveAll, Feature::GameEvents, Feature::WorldContext, Feature::Buffs, Feature::Items, Feature::Attributes, Feature::Loot, Feature::Movement, Feature::Death, Feature::Knowledge];
 
 /// The features that work, for addons and mods (none before the scan, e.g. in unit tests).
 pub fn working() -> Vec<&'static str> {

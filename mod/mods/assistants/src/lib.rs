@@ -144,7 +144,7 @@ fn stuck(status: &Status, uncovered: &[(u32, u32)], name: impl Fn(u32) -> String
             items.sort();
             Some((format!("needs {items:?}"), Status::Missing(uncovered.to_vec()).describe(name)))
         }
-        Status::NoStation | Status::NeedsEnergy | Status::NeedsWater | Status::StorageFull => {
+        Status::NoStation | Status::NeedsEnergy | Status::NeedsWater | Status::StorageFull | Status::Locked => {
             let text = status.describe(name);
             Some((text.clone(), text))
         }
@@ -225,10 +225,11 @@ fn stations_here(base: &dyn Base, npc_entity: u32, workshop: u32) -> Vec<u32> {
     found
 }
 
-/// The recipe a survivor uses for a product: one on a station standing near it.
-fn recipe_for(base: &dyn Base, npc_entity: u32, workshop: u32, product: u32) -> Option<&'static Recipe> {
+/// The recipe a survivor uses for a product: one on a station standing near it, that
+/// `known` (has been unlocked).
+fn recipe_for(base: &dyn Base, npc_entity: u32, workshop: u32, product: u32, known: &dyn Fn(&Recipe) -> bool) -> Option<&'static Recipe> {
     let here = stations_here(base, npc_entity, workshop);
-    table().recipes_for(workshop, product).into_iter().find(|r| here.contains(&r.workshop))
+    table().recipes_for(workshop, product).into_iter().find(|r| here.contains(&r.workshop) && known(r))
 }
 
 fn order_line(o: &Order) -> String {
@@ -330,9 +331,10 @@ fn crops_tab(base: &dyn Base, entity: u32, job: Option<&Job>) -> (Vec<Node>, Vec
     (nodes, kinds.iter().map(|k| k.0).collect())
 }
 
-/// The Orders tab: their stations, the products, ordering, the orders.
-fn orders_tab(orders: &Orders, base: &WorldBase, entity: u32, npc_id: u32, view: &mut View, content: &mut Vec<Node>) {
+/// The Orders tab: their stations, the products `player` has unlocked, ordering, the orders.
+fn orders_tab(orders: &Orders, base: &WorldBase, player: u32, entity: u32, npc_id: u32, view: &mut View, content: &mut Vec<Node>) {
     let t = table();
+    let known = |r: &Recipe| base::unlocked_for(&base.world, player, r);
     let here = stations_here(base, entity, npc_id);
     let names: Vec<String> = here.iter().filter_map(|w| t.station(*w)).map(|s| names::pretty(&s.name)).collect();
     content.push(Node::Text {
@@ -343,12 +345,14 @@ fn orders_tab(orders: &Orders, base: &WorldBase, entity: u32, npc_id: u32, view:
             n => format!("{n} stations: {} ...", names[..3].join(", ")),
         },
     });
-    view.products = t.products_of(npc_id).into_iter().filter(|(_, rs)| rs.iter().any(|r| here.contains(&r.workshop))).map(|(item, _)| item).collect();
+    let possible: Vec<(u32, Vec<&Recipe>)> = t.products_of(npc_id).into_iter().filter(|(_, rs)| rs.iter().any(|r| here.contains(&r.workshop))).collect();
+    view.products = possible.iter().filter(|(_, rs)| rs.iter().any(|r| here.contains(&r.workshop) && known(r))).map(|(item, _)| *item).collect();
+    let locked = possible.len() - view.products.len();
     if !view.products.is_empty() {
         let pages = view.products.len().div_ceil(PAGE);
         view.page = view.page.min(pages - 1);
         let shown = &view.products[view.page * PAGE..((view.page + 1) * PAGE).min(view.products.len())];
-        let items = shown.iter().map(|&p| Item { id: p, count: recipe_for(base, entity, npc_id, p).map_or(1, |r| r.makes(p)) }).collect();
+        let items = shown.iter().map(|&p| Item { id: p, count: recipe_for(base, entity, npc_id, p, &known).map_or(1, |r| r.makes(p)) }).collect();
         content.push(Node::ItemGrid { id: "products".into(), columns: 8, items });
         if pages > 1 {
             content.push(Node::Row {
@@ -360,7 +364,7 @@ fn orders_tab(orders: &Orders, base: &WorldBase, entity: u32, npc_id: u32, view:
             });
         }
         content.push(Node::Text {
-            text: match view.product.and_then(|p| Some((p, recipe_for(base, entity, npc_id, p)?))) {
+            text: match view.product.and_then(|p| Some((p, recipe_for(base, entity, npc_id, p, &known)?))) {
                 Some((p, r)) if r.instant() => format!("{}: {} per run, crafted at once", names::item(p), r.makes(p)),
                 Some((p, r)) => format!("{}: {} per run, {:.0} s a run", names::item(p), r.makes(p), r.seconds),
                 None => "Click what they should make.".into(),
@@ -370,6 +374,11 @@ fn orders_tab(orders: &Orders, base: &WorldBase, entity: u32, npc_id: u32, view:
         row.push(Node::TextInput { id: "amount".into(), value: view.amount.clone(), hint: "how many".into() });
         row.push(Node::Button { id: "order".into(), label: "Order".into() });
         content.push(Node::Row { children: row });
+    }
+    match locked {
+        0 => {}
+        1 => content.push(Node::Text { text: "1 more thing once you have unlocked its recipe.".into() }),
+        n => content.push(Node::Text { text: format!("{n} more things once you have unlocked their recipes.") }),
     }
     // open orders, each followed by the sub-orders making its ingredients
     let mut listed: Vec<&Order> = Vec::new();
@@ -421,7 +430,7 @@ impl Assistants {
                 }
                 ("Assistants".to_string(), "main")
             }
-            (Some((entity, npc_id)), Some(_)) => {
+            (Some((entity, npc_id)), Some(player)) => {
                 let t = table();
                 let kinds = jobs::kinds_for(npc_id);
                 let mut tabs: Vec<Tab> = Vec::new();
@@ -441,7 +450,7 @@ impl Assistants {
                 content.push(Node::Tabs { id: "tabs".into(), tabs: tabs.iter().map(|t| t.label().to_string()).collect(), selected: tabs.iter().position(|&x| x == tab).unwrap_or(0) as u32 });
                 content.extend(message.clone());
                 match tab {
-                    Tab::Orders => orders_tab(&self.orders, &base, entity, npc_id, view, &mut content),
+                    Tab::Orders => orders_tab(&self.orders, &base, player, entity, npc_id, view, &mut content),
                     Tab::Jobs => {
                         for &kind in &kinds {
                             let job = self.orders.jobs.iter().find(|j| j.npc == npc_id && j.kind == kind);
@@ -513,8 +522,15 @@ impl Assistants {
         if amount == 0 || amount > MAX_AMOUNT {
             return format!("Between 1 and {MAX_AMOUNT}, please.");
         }
-        let Some(recipe) = recipe_for(&base, entity, npc_id, product) else { return "Their station for it is not nearby any more.".into() };
-        let by = world.player_of(client).and_then(|p| world.player_name(p)).unwrap_or_else(|| "someone".into());
+        let Some(player) = world.player_of(client) else { return "Open any chest once, so the server knows which player you are.".into() };
+        let known = |r: &Recipe| base::unlocked_for(&world, player, r);
+        let Some(recipe) = recipe_for(&base, entity, npc_id, product, &known) else {
+            return match recipe_for(&base, entity, npc_id, product, &|_| true) {
+                Some(_) => format!("You have not unlocked the recipe for {} yet.", names::item(product)),
+                None => "Their station for it is not nearby any more.".into(),
+            };
+        };
+        let by = world.player_name(player).unwrap_or_else(|| "someone".into());
         self.orders.add(npc_id, product, recipe.id, amount, &by);
         log!("assistants: {by} ordered {amount} {} from {} ({})", names::item(product), npc_name(npc_id), recipe.name);
         format!("Ordered {amount} {}.", names::item(product))
@@ -633,7 +649,7 @@ impl Assistants {
                 let mut stations: Vec<u32> = base.stations_near(entity, work::RADIUS).into_iter().map(|s| s.workshop).collect();
                 stations.dedup();
                 let (ancestors, depth) = chains.get(&order.id).cloned().unwrap_or_default();
-                let here = chain::Here { stations: &stations, people: &present };
+                let here = chain::Here { stations: &stations, people: &present, unlocked: &|r| base.unlocked(r) };
                 for sub in chain::sub_orders(table(), order, missing, depth, &ancestors, &here, &open) {
                     subs.push((order.id, sub, order.by.clone()));
                 }
@@ -746,7 +762,7 @@ impl Assistants {
             let stock = |item: u32| chests.iter().flat_map(|&c| base.slots(c)).filter(|s| s.item == item).map(|s| s.count).sum::<u32>();
             for (seedling, amount) in jobs::seedlings_short(&job.peaks, stock).into_iter().filter(|(s, _)| !job.stopped.contains(s)) {
                 let ordered = self.orders.list.iter().any(|o| !o.done() && o.product == seedling);
-                if let (false, Some(recipe)) = (ordered, recipe_for(&base, entity, job.npc, seedling)) {
+                if let (false, Some(recipe)) = (ordered, recipe_for(&base, entity, job.npc, seedling, &|r| base.unlocked(r))) {
                     seed_orders.push((job.npc, seedling, recipe.id, amount));
                 }
             }

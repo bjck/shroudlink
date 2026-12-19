@@ -166,8 +166,8 @@ impl FieldValue for [u8; 16] {
 /// v8 `world_chest_name`; v9 `attribute`, `set_attribute`, `player_account` and
 /// `set_loot_boost`; v10 `set_movement`; v11 `read_field`, `write_field` and `field_offset`;
 /// v12 `set_updraft_recharge`; v13 `set_death_guard` and `death_guard`; v14 `pay_items`;
-/// v15 `raise_event`.
-pub const ABI_VERSION: u32 = 15;
+/// v15 `raise_event`; v16 `knowledge`.
+pub const ABI_VERSION: u32 = 16;
 
 /// One inventory slot. `id` is `page entity | slot index << 32` (the same on client and
 /// server within a session); an empty slot has `count == 0`.
@@ -186,6 +186,42 @@ impl Slot {
     }
     pub fn index(&self) -> u8 {
         (self.id >> 32) as u8
+    }
+}
+
+/// A condition on the game's knowledge, as the game stores it (`keen::KnowledgeQueryData`,
+/// 12 bytes): what unlocks a recipe (`RecipeInfo.knowledgeRequirement`), a journal entry,
+/// a customization. [`World::knowledge`] evaluates it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KnowledgeQuery {
+    /// a `GameKnowledgeQueryResource.queryId` (kind [`KnowledgeQuery::EXTERN`]) or a
+    /// knowledge id; 0 with `EXTERN`: no condition
+    pub id: u32,
+    /// the value compared with (a mask for `FLAG`)
+    pub compare: u32,
+    /// `CompareOperator`: 0 greater than, 1 less than, 2 equals (counters only)
+    pub op: u8,
+    /// `KnowledgeQueryDataType`: [`KnowledgeQuery::EXTERN`], `BOOL`, `COUNT` or `FLAG`
+    pub kind: u8,
+    /// `isExplicitPlayerKnowledgeQuery`: only the player's knowledge, never the world's
+    pub player_only: bool,
+    pub _pad: u8,
+}
+
+impl KnowledgeQuery {
+    /// a query of the game's query db, by id
+    pub const EXTERN: u8 = 0;
+    /// a Bool knowledge is set
+    pub const BOOL: u8 = 1;
+    /// a Counter knowledge compared with `compare` by `op`
+    pub const COUNT: u8 = 2;
+    /// a Flags knowledge has one of the bits of `compare`
+    pub const FLAG: u8 = 3;
+
+    /// No condition: always holds.
+    pub fn none(&self) -> bool {
+        self.kind == Self::EXTERN && self.id == 0
     }
 }
 
@@ -302,6 +338,9 @@ pub struct HostApi {
     // v15
     /// Queues a game event (type hash, payload) for the game's next dispatch.
     pub raise_event: unsafe extern "C" fn(hash: u32, data: *const u8, len: usize) -> bool,
+    // v16
+    /// Whether a knowledge condition holds for a player: 1 yes, 0 no, -1 unknown.
+    pub knowledge: unsafe extern "C" fn(player: u32, query: *const KnowledgeQuery) -> i32,
 }
 
 /// What a mod DLL exports through `shroudlink_mod_v2`. Strings are UTF-8 with a length.
@@ -695,6 +734,26 @@ impl World<'_> {
         }
         let Some(hash) = crate::events::hash_of(name) else { return false };
         unsafe { (self.api.raise_event)(hash, payload.as_ptr(), payload.len()) }
+    }
+
+    /// Whether a knowledge condition holds for a player as the game decides it, e.g. whether
+    /// the player has unlocked a recipe (its `RecipeInfo.knowledgeRequirement`). Quest and
+    /// unlock progress is world-wide or per player depending on the condition and on the
+    /// player's personal progression toggle; the game's own evaluation decides. None if it
+    /// is not known (not evaluated yet, an unknown id, a player id that is not a connected
+    /// player) or the server cannot (host v16; the feature "knowledge").
+    pub fn knowledge(&self, player: u32, query: &KnowledgeQuery) -> Option<bool> {
+        if query.none() {
+            return Some(true);
+        }
+        if self.api.version < 16 {
+            return None;
+        }
+        match unsafe { (self.api.knowledge)(player, query) } {
+            1 => Some(true),
+            0 => Some(false),
+            _ => None,
+        }
     }
 
     /// An attribute slot of an entity (`attr::LEVEL`, `attr::STRENGTH_BASE` …), None if the
@@ -1113,11 +1172,14 @@ pub mod testing {
     unsafe extern "C" fn raise_event(_: u32, _: *const u8, _: usize) -> bool {
         false
     }
+    unsafe extern "C" fn knowledge(_: u32, _: *const KnowledgeQuery) -> i32 {
+        -1
+    }
 
     impl Default for MockHost {
         fn default() -> Self {
             MockHost {
-                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard, pay_items, raise_event },
+                api: HostApi { version: ABI_VERSION, send, log, slots, is_player, chest_name, max_stack, move_stack, players, position, teleport, player_of, read_component, write_component, inventories_near, inventory, move_stack_between, apply_buff, player_name, entities_near, move_items, give_items, remove_items, world_chest_name, attribute, set_attribute, player_account, set_loot_boost, set_movement, read_field, write_field, field_offset, set_updraft_recharge, set_death_guard, death_guard, pay_items, raise_event, knowledge },
                 sent: Box::default(),
             }
         }

@@ -26,6 +26,7 @@ WHAT YOU GET
                          run their stations with what is in the chests nearby
                          and put the results back. Missing ingredients that
                          another station at the base makes are made first.
+                         They only make what you have unlocked yourself.
                 Jobs   - standing jobs: the Farmer harvests and replants the
                          fields and keeps the animal feeders filled; the Fisher
                          fishes with bait from the chests (choose the bait order)

@@ -163,6 +163,11 @@ disk. Every push and pull request is tested and built there too.
   is a 456-byte `DynamicLocomotion`, so look up the stored size, not the type name. The
   server simulates player movement too and its copy wins; a client-only movement change is
   undone every frame (`server/src/movement.rs`, docs/research/locomotion.md).
+- Knowledge (quests, recipe unlocks): the server evaluates every query of the query db
+  into a per-frame cache, world queries once, player queries per player entity (players
+  are entities 1..16), each for shared and personal progression (`server/src/knowledge.rs`).
+  Recipe unlocks are mostly per-player queries: check them for a player
+  (`World::knowledge`), never assume the world's.
 - NPC AI: the live `ActiveNpcState` is `DynamicActiveNpcState` (+0 state, +2 decision,
   `active_npc::State` / `Decision`); stations say who may use them in
   `ActiveNpcTarget.npcType`.

@@ -31,6 +31,8 @@ pub enum Status {
     NeedsWater,
     /// no chest near the assistant has room for the results
     StorageFull,
+    /// no player in the world has unlocked the recipe
+    Locked,
     Running,
     Done,
 }
@@ -46,6 +48,7 @@ impl Status {
             Status::NeedsEnergy => "the station needs power".into(),
             Status::NeedsWater => "needs water: place a Well near it".into(),
             Status::StorageFull => "no room in the chests".into(),
+            Status::Locked => "nobody here has unlocked the recipe yet".into(),
             Status::Running => "working".into(),
             Status::Done => "done".into(),
         }

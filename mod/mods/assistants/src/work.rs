@@ -206,6 +206,11 @@ pub fn release(table: &Table, order: &mut Order, assistant: u32, base: &dyn Base
 /// the stations orders use this round, so two orders never share one.
 pub fn step(table: &Table, order: &mut Order, assistant: u32, base: &dyn Base, claimed: &mut Vec<u32>) -> Status {
     let Some(recipe) = table.recipe(order.recipe) else { return Status::NoStation };
+    if !base.unlocked(recipe) {
+        // an order from before the recipe check, or a recipe nobody here knows any more
+        release(table, order, assistant, base, false);
+        return Status::Locked;
+    }
     if recipe.instant() {
         return craft(table, order, recipe, assistant, base);
     }
@@ -366,7 +371,7 @@ pub mod fake {
     use shroudlink_sdk::Slot;
 
     use crate::base::{state, Base, Harvest, Home, Station, Tank};
-    use crate::recipes::{Input, Table};
+    use crate::recipes::{Input, Recipe, Table};
 
     pub struct FakeBase {
         pub inventories: RefCell<HashMap<u32, Vec<(u32, u32)>>>,
@@ -396,11 +401,13 @@ pub mod fake {
         pub unplantable: Vec<u32>,
         /// chests named for categories: chest -> the items they ask for
         pub categories: HashMap<u32, Vec<u32>>,
+        /// recipes no player has unlocked
+        pub locked: RefCell<Vec<u32>>,
     }
 
     impl FakeBase {
         pub fn new(npcs: Vec<(u32, u32)>) -> FakeBase {
-            FakeBase { inventories: RefCell::default(), stations: RefCell::default(), npcs, max_stack: 50, tanks: RefCell::default(), wells: Vec::new(), harvest: Vec::new(), finished: RefCell::default(), seedlings: HashMap::new(), replanted: RefCell::default(), homes: RefCell::default(), positions: HashMap::new(), assistants: Vec::new(), growing: Vec::new(), feeders: Vec::new(), loot: HashMap::new(), looted: RefCell::default(), young: Vec::new(), unplantable: Vec::new(), categories: HashMap::new() }
+            FakeBase { inventories: RefCell::default(), stations: RefCell::default(), npcs, max_stack: 50, tanks: RefCell::default(), wells: Vec::new(), harvest: Vec::new(), finished: RefCell::default(), seedlings: HashMap::new(), replanted: RefCell::default(), homes: RefCell::default(), positions: HashMap::new(), assistants: Vec::new(), growing: Vec::new(), feeders: Vec::new(), loot: HashMap::new(), looted: RefCell::default(), young: Vec::new(), unplantable: Vec::new(), categories: HashMap::new(), locked: RefCell::default() }
         }
         pub fn chest(&self, entity: u32, slots: usize, items: &[(u32, u32)]) {
             let mut inv = vec![(0, 0); slots];
@@ -582,6 +589,9 @@ pub mod fake {
         fn fishing_spot_near(&self, _: u32, _: f64) -> Option<String> {
             None
         }
+        fn unlocked(&self, recipe: &Recipe) -> bool {
+            !self.locked.borrow().contains(&recipe.id)
+        }
         fn feeders_near(&self, _: u32, _: f64) -> Vec<(u32, u32)> {
             self.feeders.clone()
         }
@@ -702,6 +712,37 @@ mod tests {
         assert_eq!(base.count(CHEST, VEG_A) + base.count(CHEST, VEG_B), 1);
         assert_eq!(base.count(STATION, MEAT), 0);
         assert_eq!(base.stations.borrow()[0].next, 0);
+    }
+
+    #[test]
+    fn nothing_is_made_from_a_recipe_nobody_has_unlocked() {
+        // the reported bug: summon spells made at the Alchemist that no player had learnt
+        let t = Table::parse("npc\t7\t9\t0\tAlchemist\nrecipe\t5\t9\t0\t0\t0\t0\titem:10:2\t40:2\tSpell\t0\n");
+        let base = FakeBase::new(vec![(ASSISTANT, 9)]);
+        base.chest(CHEST, 48, &[(MEAT, 8)]);
+        base.locked.borrow_mut().push(5);
+        let mut o = Order { recipe: 5, product: 40, ..order(4) };
+        assert_eq!(step(&t, &mut o, ASSISTANT, &base, &mut Vec::new()), Status::Locked);
+        assert_eq!((o.produced, base.count(CHEST, 40), base.count(CHEST, MEAT)), (0, 0, 8));
+        // once a player has learnt it, the order goes on
+        base.locked.borrow_mut().clear();
+        assert_eq!(step(&t, &mut o, ASSISTANT, &base, &mut Vec::new()), Status::Done);
+    }
+
+    #[test]
+    fn a_station_set_to_a_locked_recipe_is_cleared() {
+        let t = table();
+        let base = FakeBase::new(vec![(ASSISTANT, 7)]);
+        base.station(STATION, KITCHEN);
+        base.chest(CHEST, 48, &[(MEAT, 8), (VEG_A, 2), (VEG_B, 2)]);
+        let mut o = order(10);
+        // the order set the station up (an order placed before the recipe check)
+        step(&t, &mut o, ASSISTANT, &base, &mut Vec::new());
+        assert_eq!(base.stations.borrow()[0].next, 1);
+        base.locked.borrow_mut().push(1);
+        assert_eq!(step(&t, &mut o, ASSISTANT, &base, &mut Vec::new()), Status::Locked);
+        assert_eq!(base.stations.borrow()[0].next, 0, "the station stops repeating it");
+        assert_eq!(base.count(STATION, MEAT), 0, "its material went back to storage");
     }
 
     #[test]

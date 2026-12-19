@@ -5,7 +5,7 @@
 
 use crate::orders::Order;
 use crate::planner;
-use crate::recipes::{Input, Table};
+use crate::recipes::{Input, Recipe, Table};
 
 /// How many levels of sub-orders an order may have.
 pub const MAX_DEPTH: usize = 3;
@@ -25,6 +25,8 @@ pub struct Here<'a> {
     pub stations: &'a [u32],
     /// survivor workshops whose people are at the base
     pub people: &'a [u32],
+    /// whether a recipe has been unlocked: nothing else is ordered
+    pub unlocked: &'a dyn Fn(&Recipe) -> bool,
 }
 
 /// Sub-orders for what `order` is missing for its next run (`missing`: item, count).
@@ -45,7 +47,7 @@ pub fn sub_orders(table: &Table, order: &Order, missing: &[(u32, u32)], depth: u
         let mut makers: Vec<(&crate::recipes::Recipe, u32)> = table
             .recipes
             .iter()
-            .filter(|r| r.makes(item) > 0 && (r.instant() || here.stations.contains(&r.workshop)))
+            .filter(|r| r.makes(item) > 0 && (r.instant() || here.stations.contains(&r.workshop)) && (here.unlocked)(r))
             // a maker that uses what the chain is making would go round in a circle
             .filter(|r| !r.inputs.iter().any(|i| matches!(*i, Input::Item { item: x, .. } if x == order.product || ancestors.contains(&x))))
             .filter_map(|r| Some((r, table.crafter(r.workshop)?)))
@@ -94,7 +96,7 @@ mod tests {
     #[test]
     fn a_missing_ingredient_is_made_first_on_a_station_here() {
         let t = table();
-        let here = Here { stations: &[KITCHEN, COOKING], people: &[FARMER] };
+        let here = Here { stations: &[KITCHEN, COOKING], people: &[FARMER], unlocked: &|_| true };
         // 10 shakes are 2 runs of 5 sugar
         let subs = sub_orders(&t, &shake(10), &[(SUGAR, 5)], 0, &[], &here, &[]);
         assert_eq!(subs, vec![SubOrder { workshop: FARMER, product: SUGAR, recipe: 2, amount: 10 }]);
@@ -103,14 +105,21 @@ mod tests {
     #[test]
     fn nothing_is_ordered_without_a_station_or_twice_or_in_a_loop() {
         let t = table();
-        let no_station = Here { stations: &[KITCHEN], people: &[FARMER] };
+        let no_station = Here { stations: &[KITCHEN], people: &[FARMER], unlocked: &|_| true };
         assert!(sub_orders(&t, &shake(5), &[(SUGAR, 5)], 0, &[], &no_station, &[]).is_empty());
-        let here = Here { stations: &[KITCHEN, COOKING], people: &[FARMER] };
+        let here = Here { stations: &[KITCHEN, COOKING], people: &[FARMER], unlocked: &|_| true };
         assert!(sub_orders(&t, &shake(5), &[(SUGAR, 5)], 0, &[], &here, &[(1, SUGAR)]).is_empty(), "already on its way");
         assert!(sub_orders(&t, &shake(5), &[(MILK, 5)], 0, &[], &here, &[]).is_empty(), "nobody makes milk");
         // cane would be made from shakes: the shake is up the chain
         let sugar = Order { id: 2, product: SUGAR, recipe: 2, amount: 5, parent: Some(1), ..shake(5) };
         assert!(sub_orders(&t, &sugar, &[(CANE, 10)], 1, &[SHAKE], &here, &[]).is_empty());
         assert!(sub_orders(&t, &shake(5), &[(SUGAR, 5)], MAX_DEPTH, &[], &here, &[]).is_empty(), "too deep");
+    }
+
+    #[test]
+    fn an_ingredient_nobody_has_unlocked_is_not_ordered() {
+        let t = table();
+        let locked = Here { stations: &[KITCHEN, COOKING], people: &[FARMER], unlocked: &|r| r.id != 2 };
+        assert!(sub_orders(&t, &shake(10), &[(SUGAR, 5)], 0, &[], &locked, &[]).is_empty());
     }
 }

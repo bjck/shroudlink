@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use shroudlink_sdk::{Slot, World};
 
+use crate::recipes::Recipe;
+
 /// `ecs::FactoryStation`: +0x0 state, +0x4 runningRecipe, +0x28 nextRecipe,
 /// +0x2c nextRecipeInputCategorySelections (4 x { id u32, selectedIndex u8 }),
 /// +0x60 useAllAvailableCategoryIngredients, +0x61 isStoppedByPlayer,
@@ -225,6 +227,9 @@ pub trait Base {
     /// The spawn table of the nearest fishing spot (`ecs::FishingSpot.spawnTable`, a Guid
     /// in text form), if one is around.
     fn fishing_spot_near(&self, entity: u32, radius: f64) -> Option<String>;
+    /// Whether a player in the world has unlocked the recipe, as their crafting menus show
+    /// it: survivors make nothing nobody has learnt.
+    fn unlocked(&self, recipe: &Recipe) -> bool;
 }
 
 pub struct WorldBase<'a> {
@@ -567,4 +572,14 @@ impl Base for WorldBase<'_> {
         let spot = self.world.entities_near(entity, radius, "FishingSpot").into_iter().next()?;
         crate::fishing::guid_text(&self.world.component(spot, "FishingSpot")?)
     }
+    fn unlocked(&self, recipe: &Recipe) -> bool {
+        self.world.players().into_iter().any(|player| unlocked_for(&self.world, player, recipe))
+    }
+}
+
+/// Whether a player has unlocked a recipe (`RecipeInfo.knowledgeRequirement`). Not known
+/// (not evaluated yet, the server cannot tell) counts as not unlocked; a core older than
+/// v16 cannot tell at all, so there every recipe counts as unlocked, as before.
+pub fn unlocked_for(world: &World, player: u32, recipe: &Recipe) -> bool {
+    recipe.unlock.none() || world.host_version() < 16 || world.knowledge(player, &recipe.unlock) == Some(true)
 }
